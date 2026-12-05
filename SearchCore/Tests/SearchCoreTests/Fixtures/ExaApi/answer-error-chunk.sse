@@ -1,0 +1,4 @@
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"partial"},"finish_reason":null}]}
+
+data: {"tag":"ERROR","payload":{"error":{"code":429,"message":"Slow down"},"requestId":"r"}}
+

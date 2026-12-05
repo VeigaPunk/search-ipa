@@ -1,0 +1,9 @@
+{"requestId":"r","results":[
+  {"title":"Older story","url":"https://news.example/older","publishedDate":"2026-11-18T10:00:00.000Z","summary":"Older summary","image":"https://img.example/1.jpg","favicon":"https://news.example/favicon.ico"},
+  {"title":"Undated story","url":"https://news.example/undated"},
+  {"title":"Newest story","url":"https://news.example/newest","publishedDate":"2026-11-21T09:00:00.000Z","summary":"Newest summary"},
+  {"title":"Offset story","url":"https://news.example/offset","publishedDate":"2026-11-21T10:30:00+02:00","summary":"  "},
+  {"title":"Date-only story","url":"https://news.example/date-only","publishedDate":"2026-11-20"},
+  {"title":"   ","url":"https://news.example/blank","publishedDate":"2026-11-22T09:00:00.000Z"},
+  {"url":"https://news.example/no-title","publishedDate":"2026-11-22T09:00:00.000Z"}
+]}

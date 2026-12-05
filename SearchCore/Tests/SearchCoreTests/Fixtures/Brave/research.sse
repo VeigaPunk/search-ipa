@@ -1,0 +1,16 @@
+: keep-alive
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"<queries>[\"brave search api\"]</queries><progress>{\"elapsed_seconds\":1,\"iterations\":1}</progress>"},"finish_reason":null}]}
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"<analyzing>{\"urls_found\":42,\"urls_selected\":12}</analyzing>"},"finish_reason":null}]}
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"<thinking>Selecting the most authoritative sources…</thinking>"},"finish_reason":null}]}
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"<answer>Brave is a search engine.</answer>"},"finish_reason":null}]}
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"<blindspots>Pricing details are sparse.</blindspots>"},"finish_reason":null}]}
+
+data: [DONE]
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"never sent after DONE"},"finish_reason":null}]}
+

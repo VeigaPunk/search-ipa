@@ -1,0 +1,12 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":1,"item":{"id":"msg_1","type":"message","status":"completed"}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":1,"delta":"partial"}
+
+event: response.failed
+data: {"type":"response.failed","sequence_number":1,"response":{"status":"failed","error":{"code":"server_error","message":"The research failed"}}}
+

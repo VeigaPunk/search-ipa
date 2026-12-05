@@ -1,0 +1,5 @@
+{"issuer":"https://auth.exa.ai","authorization_endpoint":"https://auth.exa.ai/oauth/authorize",
+ "token_endpoint":"https://auth.exa.ai/oauth/token","registration_endpoint":"https://auth.exa.ai/oauth/register",
+ "revocation_endpoint":"https://auth.exa.ai/oauth/revoke","scopes_supported":["mcp:tools"],"response_types_supported":["code"],
+ "grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":["none"],
+ "code_challenge_methods_supported":["S256"],"service_documentation":"https://exa.ai/docs"}

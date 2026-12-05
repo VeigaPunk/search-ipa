@@ -1,0 +1,1 @@
+{"type":"ErrorResponse","error":{"id":"e","status":400,"code":"OPTION_NOT_IN_PLAN","detail":"The option is not included in the plan.","meta":{"component":"authentication"}}}

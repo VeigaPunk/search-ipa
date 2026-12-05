@@ -1,0 +1,10 @@
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"# Small modular reactors\n\n"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"Utilities placed the first fleet orders "},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"this month."},"finish_reason":null}]}
+
+data: {"citations":[{"title":"Small modular reactors: the state of the market","url":"https://world-nuclear.org/information-library/nuclear-fuel-cycle/nuclear-power-reactors/small-modular-reactors","publishedDate":"2026-11-18T08:00:00.000Z","author":"World Nuclear Association","id":"doc-smr-market","favicon":"https://www.google.com/s2/favicons?domain=world-nuclear.org&sz=64","image":"https://picsum.photos/seed/smr-1/800/450"},{"title":"  ","url":"https://www.reuters.com/business/energy/utilities-sign-first-fleet-orders-smrs-2026-11-19/","publishedDate":"2026-11-19T14:32:00.000Z","author":"Valerie Volcovici","id":"doc-utilities-fleet","favicon":"https://www.google.com/s2/favicons?domain=reuters.com&sz=64"},{"title":"No URL","url":"   "}]}
+
+data: {"costDollars":{"total":0.0123,"search":{"neural":0.007,"keyword":0.002},"contents":{"text":0.002,"highlights":0.001}},"requestId":"req_fixture_0001"}
+

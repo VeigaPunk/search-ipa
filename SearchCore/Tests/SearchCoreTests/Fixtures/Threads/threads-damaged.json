@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "threads": [
+    {"id": "a", "title": "Thread a", "createdAt": 0, "updatedAt": 3,
+     "turns": [{"id": "a1", "query": "Question a1", "mode": "SEARCH", "focus": "WEB", "createdAt": 1,
+                "answer": "Answer a1", "sources": [{"url": "https://example.com/1", "title": "First"}],
+                "related": [], "status": "COMPLETE", "provider": "EXA"}]},
+    {"id": "broken"},
+    42,
+    {"id": "m", "title": "Thread m", "createdAt": 0, "updatedAt": 2,
+     "turns": [{"id": "m1", "query": "Question m1", "mode": "PRO", "focus": "NEWS", "createdAt": 1,
+                "answer": "Answer m1", "status": "COMPLETE", "provider": "PARALLEL"},
+               {"id": "m2", "answer": "no query: this turn does not decode"}]},
+    {"id": "s", "title": "Thread s", "createdAt": 0, "updatedAt": 1,
+     "turns": [{"id": "s1", "query": "Question s1", "mode": "SEARCH", "focus": "WEB", "createdAt": 1,
+                "answer": "Partial", "status": "STREAMING", "statusMessage": "Writing", "provider": "EXA"}]}
+  ]
+}

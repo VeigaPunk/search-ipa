@@ -1,0 +1,9 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":1,"item":{"id":"msg_1","type":"message","status":"completed"}}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":1,"text":"ok"}
+

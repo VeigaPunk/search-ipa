@@ -1,0 +1,99 @@
+# XcodeGen spec: `xcodegen generate` writes Search.xcodeproj (not committed).
+name: Search
+options:
+  bundleIdPrefix: com.searchapk
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+packages:
+  SearchCore:
+    path: SearchCore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+targets:
+  Search:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: SearchCore
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Search
+        CFBundleName: Search
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: LaunchMark
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIRequiresFullScreen: true
+        # Exa account sign-in returns to com.searchapk.app:/oauth2redirect. ASWebAuthenticationSession
+        # catches it without this entry; it is declared so the scheme is documented in the bundle.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.searchapk.app.oauth
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - com.searchapk.app
+        # Loopback HTTP only (the debug fixture server); every provider host stays HTTPS-only.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.searchapk.app
+        PRODUCT_NAME: Search
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGN_IDENTITY: ""
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+        CODE_SIGN_ENTITLEMENTS: ""
+  SearchUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Search
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.searchapk.app.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: Search
+        CODE_SIGN_IDENTITY: ""
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+schemes:
+  Search:
+    build:
+      targets:
+        Search: all
+        SearchUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - SearchUITests
+    archive:
+      config: Release

@@ -1,0 +1,22 @@
+# Build outputs
+dist/
+build/
+DerivedData/
+.build/
+*.xcodeproj/
+*.xcworkspace/
+!SearchCore/.swiftpm/
+*.ipa
+*.xcresult/
+
+# Local machine config and secrets
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.keystore
+*.jks
+keystore.properties
+local.properties
+
+.DS_Store

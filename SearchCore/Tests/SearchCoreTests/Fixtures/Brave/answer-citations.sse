@@ -1,0 +1,10 @@
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"Paris is the capital."},"finish_reason":null}]}
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"<citation>{\"start_index\":0,\"end_index\":21,\"number\":1,\"url\":\"https://www.example.com/news/lady-gaga-discography.html\",\"favicon\":\"https://imgs.search.brave.com/lady.png\",\"snippet\":\"Lady Gaga <b>discography</b> on Wikipedia\"}</citation>"},"finish_reason":null}]}
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":"<usage>{\"X-Request-Requests\":1,\"X-Request-Queries\":2,\"X-Request-Tokens-In\":1234,\"X-Request-Tokens-Out\":300,\"X-Request-Total-Cost\":0.01567}</usage>"},"finish_reason":null}]}
+
+data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"brave","choices":[{"index":0,"delta":{"role":"assistant","content":" More."},"finish_reason":null}]}
+
+data: [DONE]
+

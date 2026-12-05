@@ -1,0 +1,18 @@
+: keep-alive
+
+data: {"citations":[{"title":"Exa","url":"https://exa.ai","favicon":"https://exa.ai/favicon.ico","publishedDate":"2026-11-20T00:00:00.000Z","author":"Exa","text":"A search engine for AI."},{"title":"Docs","url":"https://docs.exa.ai","text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}
+
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Exa is "},"finish_reason":null}]}
+
+data: {"costDollars":{"totalDollars":0.003},"requestId":"r1"}
+
+data: {"unexpected":{"unknown":true}}
+
+data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"great."},"finish_reason":null}]}
+
+data: [DONE]
+
+data: {"choices":[{"index":0,"delta":{"content":"after done"},"finish_reason":null}]}
+

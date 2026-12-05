@@ -1,0 +1,1 @@
+{"type":"ErrorResponse","error":{"id":"e","status":429,"code":"RATE_LIMITED","detail":"Request rate limit exceeded for plan","meta":{"plan":"test","rate_limit":2,"rate_current":3}}}

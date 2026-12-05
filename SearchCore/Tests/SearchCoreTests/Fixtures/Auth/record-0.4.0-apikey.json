@@ -1,0 +1,5 @@
+{"apiKey":{"provider":"BRAVE","key":"BSA-brave-key-0123456789"},
+"clients":{"PARALLEL":{"clientId":"search-for-android-7","registrationEndpoint":"https://platform.parallel.ai/getKeys/register"}},
+"device":{"provider":"PARALLEL","deviceCode":"dc-7","userCode":"WDJB-MJHT",
+"pageUrl":"https://platform.parallel.ai/getKeys/device?user_code=WDJB-MJHT","clientId":"search-for-android-7",
+"tokenEndpoint":"https://platform.parallel.ai/getKeys/token","intervalMs":2000,"expiresAt":1800000600000}}

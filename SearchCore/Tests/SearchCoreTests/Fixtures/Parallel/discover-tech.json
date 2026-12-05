@@ -1,0 +1,42 @@
+{
+  "search_id": "search_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "results": [
+    {
+      "url": "https://news.example/older",
+      "title": "Older story",
+      "publish_date": "2026-11-18T10:00:00.000Z",
+      "excerpts": [
+        "Section Title: World > Tech\nContent:\nOlder body text"
+      ]
+    },
+    {
+      "url": "https://news.example/newest",
+      "title": "Newest story",
+      "publish_date": "2026-11-21T09:00:00+00:00",
+      "excerpts": [
+        "Newest story\nContent:\n# Fresh details\n  about   the launch ... (content truncated)"
+      ]
+    },
+    {
+      "url": "https://news.example/middle",
+      "title": "Middle story",
+      "publish_date": "2026-11-20",
+      "excerpts": [
+        "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+      ]
+    },
+    {
+      "url": "https://news.example/undated",
+      "title": "Undated story",
+      "publish_date": null,
+      "excerpts": []
+    },
+    {
+      "url": "https://news.example/blank",
+      "title": "   "
+    },
+    {
+      "title": "No URL"
+    }
+  ]
+}

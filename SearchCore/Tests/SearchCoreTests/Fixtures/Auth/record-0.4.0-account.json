@@ -1,0 +1,8 @@
+{"tokens":{"provider":"EXA","accessToken":"access-0","refreshToken":"refresh-0","expiresAt":1800003600000,
+"clientId":"mcp_test","tokenEndpoint":"https://auth.exa.ai/oauth/token","revocationEndpoint":"https://auth.exa.ai/oauth/revoke",
+"lifetimeMs":3600000},"profile":{"displayName":"Ada Lovelace","email":"ada@example.com"},
+"clients":{"EXA":{"clientId":"mcp_test","registrationEndpoint":"https://auth.exa.ai/oauth/register"},
+"PARALLEL":{"clientId":"search-for-android-7","registrationEndpoint":"https://platform.parallel.ai/getKeys/register"}},
+"pending":{"provider":"EXA","redirectUri":"com.searchapk.app:/oauth2redirect","state":"state-1","codeVerifier":"verifier-1",
+"clientId":"mcp_test","tokenEndpoint":"https://auth.exa.ai/oauth/token","revocationEndpoint":"https://auth.exa.ai/oauth/revoke",
+"createdAt":1800000000000}}

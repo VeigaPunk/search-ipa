@@ -1,0 +1,201 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# macOS minutes on a private repo bill at 10x: one job, and a newer push cancels the older run.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Core tests, device IPA, simulator UI run
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      DD: ${{ github.workspace }}/build/dd
+      OUT: ${{ github.workspace }}/build/out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          swift --version
+          mkdir -p "$OUT/screenshots"
+          command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          xcodegen --version
+          xcodegen generate
+          plutil -p App/Info.plist
+
+      - name: SearchCore unit tests (macOS)
+        run: |
+          set -euo pipefail
+          swift test --package-path SearchCore 2>&1 | tail -n 40
+
+      - name: Build app and UI tests for the simulator (Debug)
+        run: |
+          set -uo pipefail
+          xcodebuild build-for-testing \
+            -project Search.xcodeproj -scheme Search -configuration Debug \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$DD" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            > "$OUT/sim-build.log" 2>&1 || status=$?
+          # Every distinct compiler error, so one run shows them all.
+          (grep -E "error:" "$OUT/sim-build.log" | sort -u | sed -n "1,200p") || true
+          grep -E "\*\* (TEST )?BUILD" "$OUT/sim-build.log" || true
+          exit "${status:-0}"
+
+      - name: Build device app (arm64, unsigned)
+        run: |
+          set -uo pipefail
+          xcodebuild build \
+            -project Search.xcodeproj -scheme Search -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DD" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > "$OUT/device-build.log" 2>&1 || status=$?
+          (grep -E "error:" "$OUT/device-build.log" | sort -u | sed -n "1,200p") || true
+          grep -E "\*\* BUILD" "$OUT/device-build.log" || true
+          exit "${status:-0}"
+
+      - name: Package and verify IPA
+        run: |
+          set -euo pipefail
+          app="$DD/Build/Products/Release-iphoneos/Search.app"
+          test -d "$app"
+          rm -rf "$OUT/ipa" && mkdir -p "$OUT/ipa/Payload"
+          cp -R "$app" "$OUT/ipa/Payload/Search.app"
+          # Ad-hoc signature without entitlements; the sideloader re-signs with the user's Apple ID.
+          codesign --force --sign - --timestamp=none "$OUT/ipa/Payload/Search.app"
+          (cd "$OUT/ipa" && zip -qry ../search.ipa Payload)
+          ls -l "$OUT/search.ipa"
+          shasum -a 256 "$OUT/search.ipa"
+          plist="$OUT/ipa/Payload/Search.app/Info.plist"
+          for key in CFBundleIdentifier CFBundleExecutable CFBundleShortVersionString MinimumOSVersion UIDeviceFamily UILaunchScreen CFBundleIcons; do
+            printf '%s = ' "$key"; /usr/libexec/PlistBuddy -c "Print :$key" "$plist"
+          done
+          lipo -info "$OUT/ipa/Payload/Search.app/Search"
+          codesign -dvv "$OUT/ipa/Payload/Search.app" 2>&1 | sed -n "1,12p"
+          echo "--- entitlements (expect none) ---"
+          codesign -d --entitlements - "$OUT/ipa/Payload/Search.app" 2>&1 || true
+          test ! -e "$OUT/ipa/Payload/Search.app/embedded.mobileprovision"
+          test ! -d "$OUT/ipa/Payload/Search.app/PlugIns"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: search-ipa
+          path: build/out/search.ipa
+          if-no-files-found: error
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Start fixture server
+        run: |
+          set -euo pipefail
+          nohup bun tools/fixture-server/server.ts --port 8787 --public-base http://127.0.0.1:8787 > "$OUT/fixture-server.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null -H 'x-api-key: fixture-key' http://127.0.0.1:8787/api/websets/v0/teams/me; then echo "fixture server up"; exit 0; fi
+            sleep 1
+          done
+          cat "$OUT/fixture-server.log"; exit 1
+
+      - name: Boot simulator
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available | (grep -E "^--|iPhone" | head -n 40) || true
+          major=$(xcrun --sdk iphonesimulator --show-sdk-version | cut -d. -f1)
+          udid=$(xcrun simctl list devices available -j | SDK_MAJOR="$major" python3 -c '
+          import json, os, sys
+          data = json.load(sys.stdin)["devices"]
+          major = os.environ["SDK_MAJOR"]
+          # Newest runtime of the SDK this Xcode builds for; any iOS runtime as a last resort.
+          runtimes = sorted((r for r in data if "iOS-" + major + "-" in r), reverse=True) or sorted((r for r in data if "iOS" in r), reverse=True)
+          best = ""
+          for runtime in runtimes:
+              phones = [d for d in data[runtime] if d["name"].startswith("iPhone") and d.get("isAvailable")]
+              named = [d for want in ("iPhone 16", "iPhone 17", "iPhone 15") for d in phones if d["name"] == want]
+              pick = (named or phones)
+              if pick:
+                  best = pick[0]["udid"]
+                  break
+          print(best)
+          ')
+          test -n "$udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # Keep the software keyboard predictable for typeText.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
+
+      - name: UI run with screenshots (API-key routes, thread, Discover, Library, Settings)
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          TEST_RUNNER_SCREENSHOT_DIR="$OUT/screenshots" TEST_RUNNER_FIXTURE_BASE=http://127.0.0.1:8787 \
+          xcodebuild test-without-building \
+            -project Search.xcodeproj -scheme Search -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath "$DD" -resultBundlePath "$OUT/ui.xcresult" \
+            -only-testing:SearchUITests/ScreenshotTests \
+            | tee "$OUT/ui-test.log" | grep -E "Test Case|error|failed|passed|\*\* TEST" | tail -n 60
+
+      - name: UI run of the account routes (non-gating)
+        id: account
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          TEST_RUNNER_SCREENSHOT_DIR="$OUT/screenshots" TEST_RUNNER_FIXTURE_BASE=http://127.0.0.1:8787 \
+          xcodebuild test-without-building \
+            -project Search.xcodeproj -scheme Search -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath "$DD" -resultBundlePath "$OUT/account.xcresult" \
+            -only-testing:SearchUITests/AccountSignInTests \
+            | tee "$OUT/account-test.log" | grep -E "Test Case|error|failed|passed|\*\* TEST" | tail -n 60
+
+      - name: Plain simctl install, launch and screenshot
+        if: always()
+        run: |
+          set -euo pipefail
+          app="$DD/Build/Products/Debug-iphonesimulator/Search.app"
+          xcrun simctl terminate "$SIM_UDID" com.searchapk.app || true
+          xcrun simctl install "$SIM_UDID" "$app"
+          xcrun simctl launch "$SIM_UDID" com.searchapk.app -resetState
+          sleep 6
+          xcrun simctl io "$SIM_UDID" screenshot "$OUT/screenshots/90-simctl-launch.png"
+          ls -l "$OUT/screenshots"
+
+      - name: Collect result attachments
+        if: always()
+        run: |
+          set -u
+          for bundle in ui account; do
+            if [ -d "$OUT/$bundle.xcresult" ]; then
+              xcrun xcresulttool export attachments --path "$OUT/$bundle.xcresult" --output-path "$OUT/attachments-$bundle" || true
+              xcrun xcresulttool get test-results summary --path "$OUT/$bundle.xcresult" > "$OUT/$bundle-summary.json" || true
+            fi
+          done
+          tail -n 60 "$OUT/fixture-server.log" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-evidence
+          path: |
+            build/out/screenshots
+            build/out/attachments-ui
+            build/out/attachments-account
+            build/out/*.log
+            build/out/*-summary.json
+          if-no-files-found: warn

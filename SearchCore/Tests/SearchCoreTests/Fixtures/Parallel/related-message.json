@@ -1,0 +1,14 @@
+{
+  "output": [
+    {
+      "id": "msg_2",
+      "type": "message",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "{\"questions\": [\"What else can Parallel do?\", \"How does it cite sources?\", \"Can I focus on academic papers?\"]}"
+        }
+      ]
+    }
+  ]
+}

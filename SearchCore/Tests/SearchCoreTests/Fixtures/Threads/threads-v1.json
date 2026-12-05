@@ -1,0 +1,7 @@
+{"version":1,"threads":[
+ {"id":"s","title":"Interrupted","createdAt":0,"updatedAt":5,
+  "turns":[{"id":"s1","query":"Was this answered?","mode":"SEARCH","focus":"WEB","createdAt":5,
+            "answer":"Half an ans","sources":[],"related":[],"status":"STREAMING","statusMessage":"Writing","provider":"EXA"}]},
+ {"id":"legacy","title":"Stored before providers were recorded","createdAt":0,"updatedAt":4,
+  "turns":[{"id":"l1","query":"Old question","mode":"SEARCH","focus":"WEB","createdAt":4,"answer":"Old answer","status":"COMPLETE"}]}
+]}

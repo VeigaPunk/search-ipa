@@ -1,0 +1,39 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":1,"item":{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"search","query":"parallel ai","queries":["parallel ai","parallel search"],"sources":null}}}
+
+event: response.web_search_call.searching
+data: {"type":"response.web_search_call.searching","sequence_number":4}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":1,"item":{"id":"msg_1","type":"message","status":"completed"}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":1,"delta":"Parallel "}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":1,"delta":"search works."}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":1,"item":{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"search","query":"parallel ai","queries":["parallel ai","parallel search"],"sources":null}}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":1,"item":{"id":"ws_2","type":"web_search_call","status":"completed","action":{"type":"open_page","url":"https://example.com/report"}}}
+
+event: response.output_text.annotation.added
+data: {"type":"response.output_text.annotation.added","sequence_number":1,"annotation":{"type":"url_citation","url":"https://docs.parallel.ai","title":"Parallel Docs","start_index":0,"end_index":8}}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":1,"text":"Parallel search works."}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":1,"item":{"id":"msg_1","type":"message","status":"completed"}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":1,"response":{"id":"resp_1","object":"response","status":"completed","output":[{"id":"msg_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Parallel search works."}]}]}}
+
