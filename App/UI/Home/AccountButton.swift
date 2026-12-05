@@ -76,8 +76,8 @@ private struct AccountBadge: View {
 
     @ViewBuilder private var glyph: some View {
         if case .apiKey? = session {
-            Image(systemName: "key")
-                .font(.system(size: size * 0.42, weight: .medium))
+            Image(systemName: "key.horizontal")
+                .font(.system(size: size * 0.38, weight: .medium))
                 .foregroundStyle(Palette.textMuted)
         } else if let initial {
             Text(initial)

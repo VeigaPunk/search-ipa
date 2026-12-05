@@ -24,10 +24,16 @@ enum ThreadLinks {
         share([ShareText(text: text, subject: subject)])
     }
 
-    /// The system share sheet for files or other activity items.
-    static func share(_ items: [Any]) {
-        guard let top = topViewController() else { return }
+    /// The system share sheet for files or other activity items. `onFinish` runs once the sheet
+    /// closes, with true when the user completed an activity (saved, sent, copied) and false when
+    /// they cancelled.
+    static func share(_ items: [Any], onFinish: ((Bool) -> Void)? = nil) {
+        guard let top = topViewController() else {
+            onFinish?(false)
+            return
+        }
         let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, completed, _, _ in onFinish?(completed) }
         if let popover = controller.popoverPresentationController {
             popover.sourceView = top.view
             popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)

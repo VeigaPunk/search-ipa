@@ -14,9 +14,12 @@ class FixtureUITestCase: XCTestCase {
         app = XCUIApplication()
     }
 
-    func launch(reset: Bool = true, dark: Bool = false) {
+    /// `textSize`: a content size category name (e.g. `UICTContentSizeCategoryAccessibilityL`) the
+    /// app runs at instead of the simulator's setting.
+    func launch(reset: Bool = true, textSize: String? = nil) {
         var arguments = ["-fixtureBase", Self.fixtureBase]
         if reset { arguments.append("-resetState") }
+        if let textSize { arguments += ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launchArguments = arguments
         app.launch()
     }
@@ -236,6 +239,9 @@ final class ScreenshotTests: FixtureUITestCase {
 
         // A slow follow-up: picture it mid-stream, then Stop keeps the partial text.
         ask("fixture:slow And in a cold climate")
+        // The progress line ("Searching" and its sweep) while nothing is written yet; best effort,
+        // the first text can arrive before the capture.
+        if element("answer-progress").waitForExistence(timeout: 3) { snap("31a-thread-progress") }
         waitFor("ask-stop", timeout: 30)
         RunLoop.current.run(until: Date().addingTimeInterval(3))
         snap("31-thread-streaming")
@@ -270,6 +276,29 @@ extension ScreenshotTests {
         waitFor("apikey-error", timeout: 30)
         snap("34-key-rejected")
         XCTAssertFalse(element("home-view").exists, "a refused key must not sign in")
+    }
+
+    /// Accessibility text size: citation pills in answer text, and the theme picker dropping its
+    /// icons so the words keep the room.
+    func testLargeTextThreadAndSettings() {
+        launch(textSize: "UICTContentSizeCategoryAccessibilityL")
+        waitFor("provider-tile-BRAVE", timeout: 30)
+        tap("provider-tile-BRAVE")
+        signInWithKey()
+        waitFor("home-view", timeout: 30)
+        ask("fixture:short What does a heat pump do")
+        waitFor("thread-view", timeout: 30)
+        waitFor("answer-copy", timeout: 90)
+        scrollToTop()
+        app.swipeUp()
+        snap("35-thread-large-text")
+        goBack()
+        waitFor("home-view")
+        tap("open-settings")
+        waitFor("settings-view")
+        let picker = element("theme-picker")
+        for _ in 0..<6 where !(picker.exists && picker.isHittable) { app.swipeUp() }
+        snap("36-settings-large-text")
     }
 }
 

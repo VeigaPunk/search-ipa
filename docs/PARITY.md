@@ -41,7 +41,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Parallel answers (`POST /v1/responses`, SSE, `url_citation` numbering, read pages, follow-up questions request) | Ported | |
 | Brave answers (`POST /res/v1/chat/completions`, `<citation>` tags, research stages, Knowledge gaps) | Ported | |
 | Brave Search-only key: fallback digest of up to ten web results, plan notice once per thread | Ported | |
-| Streaming text with a progress line; skeleton while waiting | Ported | The animated highlight sweep across the progress text is not ported (spinner and fade only). |
+| Streaming text with a progress line; skeleton while waiting | Ported | The highlight sweeps across the progress text every 1.6 s, as on Android; it stays still when Reduce Motion is on. |
 | Numbered citation chips, Sources row, Sources sheet | Ported | |
 | Markdown answers: headings, lists, tables, code blocks, quotes, links | Ported | Own block parser (`SearchCore/Markdown`). Italic text may render upright: no italic font file is bundled (Android synthesises it). |
 | Follow-up in the same thread; suggested questions | Ported | |
@@ -60,7 +60,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Discover: topics, pull to refresh, story cards, tap asks `Tell me about: <title>` with News focus, open icon opens the publisher page | Ported | Same per-provider requests (Exa `/search` or MCP advanced search, Parallel `/v1/search`, Brave `/res/v1/news/search`). |
 | Discover remembers the selected topic across restarts | Deferred | Starts on Top each launch; small state not wired in the prototype. |
 | Library: threads by recency, search by title or question, swipe to delete with Undo, row menu, **Not saved** marker | Ported | |
-| Export a thread as Markdown, PDF (A4) or plain text through the system file picker | Adapted | The file goes to the iOS share sheet, which offers "Save to Files" and other apps. No "Exported" confirmation afterwards (the share sheet gives no reliable result). |
+| Export a thread as Markdown, PDF (A4) or plain text through the system file picker | Adapted | The file goes to the iOS share sheet, which offers "Save to Files" and other apps. "Exported" shows once the chosen action completes; nothing shows when the sheet is cancelled. |
 | Share thread (kept answers only); each exported answer ends with the AI-and-provider line | Ported | |
 
 ## Providers, history and settings
@@ -73,7 +73,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Kept history in app-private storage, not backed up | Adapted | `Application Support/Search/threads.json`, excluded from backup, written atomically. A save in progress when the setting changes can finish under the old setting; the store is rewritten right after. |
 | Damaged or unreadable history file handling (salvage thread by thread, never overwrite an unreadable file) | Ported | |
 | Sign out per provider; next signed-in provider becomes active; last one returns to sign-in | Ported | |
-| Appearance: System / Light / Dark | Ported | Segmented control without icons. |
+| Appearance: System / Light / Dark | Ported | Outlined segmented row with icons; the icons drop when the text size leaves no room for them, as on Android. |
 | Default mode | Ported | |
 | Clear history | Ported | |
 | Open-source licences | Adapted | Lists what the iOS app ships: this app's MIT licence and JetBrains Mono's OFL. The Android list also covers Android-only libraries. |
@@ -85,7 +85,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | --- | --- | --- |
 | JetBrains Mono NL typeface, near-black dark and off-white light themes, hairline borders, large radii, one accent blue | Ported | Same colour tokens. |
 | Lens launcher icon and wordmark; letter monograms for providers | Ported | Icon rendered from the Android vector's geometry. |
-| Bottom bar Home / Discover / Library; thread, settings and add-provider pushed over it | Adapted | `TabView` inside a `NavigationStack`; iOS back swipe replaces the Android back button. |
+| Bottom bar Home / Discover / Library; thread, settings and add-provider pushed over it | Adapted | `TabView` inside a `NavigationStack`; iOS back swipe replaces the Android back button. On an iPad the thread, Home and Settings content keep a phone-like reading width (680 pt) centred in the window. |
 | Snackbars | Adapted | Inline notices. |
 
 ## Not applicable on iOS
@@ -98,5 +98,5 @@ Android backup rules, TalkBack (VoiceOver labels exist but were not checked).
 
 Counts by row above: 34 ported (one of them, the 0.4.0 record migration, has nothing to read on iOS), 12 adapted, 4 deferred (resuming a sign-in after the
 app was killed; immediate poll on returning from the browser; "no browser" message;
-Discover topic persistence). Smaller visual gaps are noted inline: progress-text
-highlight sweep, italic font, theme-picker icons, "Exported" confirmation.
+Discover topic persistence). One smaller visual gap is noted inline: italic text may
+render upright.

@@ -15,7 +15,8 @@ commit is under the repository's Actions tab (workflow **iOS**); its artifacts a
   called.
 - **Keychain under a sideloader's signature** is untested (it worked in the Simulator
   with an ad-hoc signature).
-- VoiceOver, Dynamic Type at large sizes, iPad layouts and landscape were not checked.
+- VoiceOver, iPad layouts and landscape were not checked. Dynamic Type was checked at one
+  size only (Accessibility L, screenshots `35-thread-large-text` and `36-settings-large-text`).
 - Background behaviour (a stream while the app is suspended) was not exercised.
 
 ## Unit tests (Linux and macOS)
@@ -76,6 +77,8 @@ Gating (`ScreenshotTests`):
 - Discover from the active provider, Library, Settings in light and dark.
 - An Exa key sign-in and answer from `/api/answer`; a slow follow-up captured
   mid-stream, then stopped; relaunch keeps the sign-in (Keychain) and the thread.
+- A Brave answer and Settings at the Accessibility L text size (citation pills in the
+  answer text; the theme picker without its icons).
 - A wrong Parallel key refused with the provider message.
 
 Non-gating (`AccountSignInTests`; they drive the system sign-in sheet and Safari, which

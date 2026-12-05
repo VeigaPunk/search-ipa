@@ -106,6 +106,17 @@ struct ThreadScreen: View {
         }
         .navigationTitle(showTitle ? thread.title : "")
         .toolbar {
+            // The title in the app typeface (the system title font would be the only non-mono text).
+            ToolbarItem(placement: .principal) {
+                Text(thread.title)
+                    .font(ShellFont.titleMedium)
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(1)
+                    .opacity(showTitle ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.15), value: showTitle)
+                    .accessibilityHidden(!showTitle)
+                    .accessibilityAddTraits(.isHeader)
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 overflowMenu(thread, exported: exported, busy: busy)
             }
@@ -183,6 +194,7 @@ struct ThreadScreen: View {
                     }
                 Color.clear.frame(height: filler)
             }
+            .readableWidth()
             .padding(.bottom, Self.bottomPadding)
             .background {
                 GeometryReader { geometry in
@@ -276,6 +288,7 @@ struct ThreadScreen: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
         }
+        .readableWidth()
         .padding(.top, 4)
         .background(Palette.background)
         .animation(.easeInOut(duration: 0.2), value: failedAsk)
@@ -372,7 +385,11 @@ struct ThreadScreen: View {
         pendingExport = nil
         do {
             let url = try ThreadExportFile.write(thread, settings: app.settings, format: format)
-            ThreadLinks.share([url])
+            ThreadLinks.share([url]) { completed in
+                // The copy handed to the chosen app is no longer needed.
+                try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                if completed { toast = ThreadToast(message: "Exported") }
+            }
         } catch {
             toast = ThreadToast(message: "Couldn't export this thread. Please try again.")
         }

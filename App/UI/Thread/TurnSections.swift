@@ -125,10 +125,7 @@ struct ThreadProgressLine: View {
                 .progressViewStyle(.circular)
                 .controlSize(.small)
                 .tint(Palette.accent)
-            Text(text)
-                .font(.bodyM)
-                .foregroundStyle(Palette.textMuted)
-                .lineLimit(1)
+            ThreadShimmerText(text: text)
                 .id(text)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .bottom)), removal: .opacity))
         }
@@ -137,6 +134,43 @@ struct ThreadProgressLine: View {
         .padding(.top, 18)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("answer-progress")
+    }
+}
+
+/// Muted text with a brighter band sweeping across it every 1.6 s (Android ShimmerText). Still
+/// when Reduce Motion is on.
+private struct ThreadShimmerText: View {
+    let text: String
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let period: Double = 1.6
+
+    var body: some View {
+        let label = Text(text).font(.bodyM).lineLimit(1)
+        label
+            .foregroundStyle(Palette.textMuted)
+            .overlay {
+                if !reduceMotion {
+                    TimelineView(.animation) { context in
+                        let elapsed = context.date.timeIntervalSinceReferenceDate
+                        let phase = elapsed.truncatingRemainder(dividingBy: Self.period) / Self.period
+                        GeometryReader { geometry in
+                            let band = geometry.size.width * 0.45
+                            LinearGradient(
+                                colors: [Palette.textPrimary.opacity(0), Palette.textPrimary, Palette.textPrimary.opacity(0)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: band)
+                            .offset(x: -band * 1.5 + (geometry.size.width + 2 * band) * phase)
+                        }
+                    }
+                    .mask { label }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
     }
 }
 

@@ -149,4 +149,10 @@ extension View {
         background(Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Palette.border, lineWidth: 1))
     }
+
+    /// Caps content at a comfortable reading width and centres it: wide iPad windows keep phone-like
+    /// line lengths; on a phone the cap is never reached.
+    func readableWidth(_ width: CGFloat = 680) -> some View {
+        frame(maxWidth: width).frame(maxWidth: .infinity)
+    }
 }

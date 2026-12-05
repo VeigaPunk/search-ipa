@@ -17,10 +17,6 @@ struct SettingsScreen: View {
     @State private var notice: String?
     @State private var noticeTask: Task<Void, Never>?
 
-    init() {
-        SegmentedControlAppearance.install()
-    }
-
     var body: some View {
         let providers = providerStatuses(app.authState)
         ScrollView {
@@ -45,14 +41,8 @@ struct SettingsScreen: View {
                 }
 
                 SettingsSection("Appearance") {
-                    Picker("Appearance", selection: themeBinding) {
-                        Text("System").tag(ThemeMode.system)
-                        Text("Light").tag(ThemeMode.light)
-                        Text("Dark").tag(ThemeMode.dark)
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("theme-picker")
-                    .padding(16)
+                    ThemeSelector(selected: app.settings.theme, onSelect: setTheme)
+                        .padding(16)
                 }
 
                 SettingsSection("Default search mode") {
@@ -106,6 +96,7 @@ struct SettingsScreen: View {
                 }
             }
             .padding(.horizontal, 16)
+            .readableWidth()
             .padding(.top, 4)
             .padding(.bottom, 24)
         }
@@ -172,17 +163,14 @@ struct SettingsScreen: View {
         }
     }
 
-    private var themeBinding: Binding<ThemeMode> {
-        Binding(
-            get: { app.settings.theme },
-            set: { theme in
-                app.updateSettings { settings in
-                    var updated = settings
-                    updated.theme = theme
-                    return updated
-                }
-            }
-        )
+    private func setTheme(_ theme: ThemeMode) {
+        guard theme != app.settings.theme else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        app.updateSettings { settings in
+            var updated = settings
+            updated.theme = theme
+            return updated
+        }
     }
 
     private func setDefaultMode(_ mode: SearchMode) {
@@ -532,17 +520,65 @@ private struct RouteRow: View {
     }
 }
 
-/// The segmented theme picker in the app typeface and accent (UIKit draws SwiftUI's segmented picker).
-private enum SegmentedControlAppearance {
-    private static var installed = false
+/// System / Light / Dark as one outlined segmented row (Android ThemeSelector): each segment shows
+/// its icon when all three have room for the widest label with one, the words alone otherwise.
+private struct ThemeSelector: View {
+    let selected: ThemeMode
+    let onSelect: (ThemeMode) -> Void
 
-    static func install() {
-        guard !installed else { return }
-        installed = true
-        let appearance = UISegmentedControl.appearance()
-        appearance.selectedSegmentTintColor = UIColor(Palette.accentSoft)
-        let font = UIFont(name: AppFonts.postScriptName(.medium), size: 13) ?? .systemFont(ofSize: 13, weight: .medium)
-        appearance.setTitleTextAttributes([.font: font, .foregroundColor: UIColor(Palette.textMuted)], for: .normal)
-        appearance.setTitleTextAttributes([.font: font, .foregroundColor: UIColor(Palette.accent)], for: .selected)
+    private static let options: [(mode: ThemeMode, label: String, symbol: String)] = [
+        (.system, "System", "circle.lefthalf.filled"),
+        (.light, "Light", "sun.max"),
+        (.dark, "Dark", "moon"),
+    ]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(icons: true)
+            row(icons: false)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("theme-picker")
+    }
+
+    private func row(icons: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(Self.options.enumerated()), id: \.offset) { index, option in
+                if index > 0 { Rectangle().fill(Palette.borderStrong).frame(width: 1) }
+                segment(option.mode, label: option.label, symbol: icons ? option.symbol : nil)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .clipShape(Capsule())
+        .overlay(Capsule().strokeBorder(Palette.borderStrong, lineWidth: 1))
+    }
+
+    private func segment(_ mode: ThemeMode, label: String, symbol: String?) -> some View {
+        let isSelected = mode == selected
+        return Button { onSelect(mode) } label: {
+            HStack(spacing: 8) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 15, weight: .regular))
+                        .accessibilityHidden(true)
+                }
+                // Every segment is as wide as the widest label, so the fit check covers all three.
+                ZStack {
+                    Text("System").hidden()
+                    Text(label)
+                }
+                .font(ShellFont.labelLarge)
+                .lineLimit(1)
+                .minimumScaleFactor(symbol == nil ? 0.7 : 1)
+            }
+            .foregroundStyle(isSelected ? Palette.accent : Palette.textMuted)
+            .padding(.horizontal, symbol == nil ? 4 : 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(isSelected ? Palette.accentSoft : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ShellPressStyle())
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }

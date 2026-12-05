@@ -50,6 +50,7 @@ struct HomeScreen: View {
             }
             .animation(.easeInOut(duration: 0.2), value: keyboardVisible)
             .animation(.easeInOut(duration: 0.2), value: error)
+            .readableWidth()
         }
         .background(Palette.background.ignoresSafeArea())
         .accessibilityElement(children: .contain)

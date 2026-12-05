@@ -248,7 +248,7 @@ private struct ProviderRoutes: View {
             // Without account sign-in the key is the only route, so it takes the primary button.
             if methods.isEmpty {
                 PillButton(label: keyLabel, filled: true, enabled: enabled, loading: busy == .apiKey, action: onApiKey) {
-                    Image(systemName: "key").font(.system(size: 17, weight: .medium))
+                    Image(systemName: "key.horizontal").font(.system(size: 17, weight: .medium))
                 }
                 .accessibilityIdentifier("apikey-route")
             }
@@ -277,7 +277,7 @@ private struct ProviderRoutes: View {
                             if busy == .apiKey {
                                 ProgressView().controlSize(.small).tint(Palette.textPrimary)
                             } else {
-                                Image(systemName: "key").font(.system(size: 15, weight: .medium))
+                                Image(systemName: "key.horizontal").font(.system(size: 15, weight: .medium))
                             }
                         }
                         .frame(width: 18, height: 18)
