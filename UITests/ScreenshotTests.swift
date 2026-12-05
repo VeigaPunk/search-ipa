@@ -83,17 +83,12 @@ class FixtureUITestCase: XCTestCase {
         return true
     }
 
-    /// Pulls the presented sheet `id` down until it is gone.
+    /// Closes the half-height sheet `id`: a tap on the dimmed area above it, as a user would. Never
+    /// touches the sheet's own rows (a press there opens the row).
     func dismissSheet(_ id: String) {
-        for _ in 0..<3 where element(id).exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
-            RunLoop.current.run(until: Date().addingTimeInterval(1.0))
-        }
-        // A sheet that scrolls instead of closing: tap the dimmed area above it.
-        if element(id).exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
-            RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        for _ in 0..<2 where element(id).exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1.2))
         }
     }
 

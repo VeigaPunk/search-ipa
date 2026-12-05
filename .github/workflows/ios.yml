@@ -22,7 +22,7 @@ jobs:
       DD: ${{ github.workspace }}/build/dd
       OUT: ${{ github.workspace }}/build/out
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -92,13 +92,13 @@ jobs:
           test ! -e "$OUT/ipa/Payload/Search.app/embedded.mobileprovision"
           test ! -d "$OUT/ipa/Payload/Search.app/PlugIns"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: search-ipa
           path: build/out/search.ipa
           if-no-files-found: error
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Start fixture server
         run: |
@@ -188,7 +188,7 @@ jobs:
           done
           tail -n 60 "$OUT/fixture-server.log" || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: simulator-evidence
