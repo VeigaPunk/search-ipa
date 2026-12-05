@@ -1,0 +1,32 @@
+{
+  "name": "Search (VeigaPunk)",
+  "subtitle": "Cited answers from Exa, Parallel and Brave Search.",
+  "website": "https://github.com/VeigaPunk/search-ipa",
+  "apps": [
+    {
+      "name": "Search",
+      "bundleIdentifier": "com.searchapk.app",
+      "developerName": "VeigaPunk",
+      "subtitle": "Cited answers from Exa, Parallel and Brave Search.",
+      "localizedDescription": "Ask Exa, Parallel and Brave Search questions and get cited answers from live web results, with your own account or API key. Prototype iOS port of search-apk 0.5.0.",
+      "iconURL": "https://raw.githubusercontent.com/VeigaPunk/search-ipa/main/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "1",
+          "date": "2026-12-05",
+          "localizedDescription": "First sideloadable prototype.",
+          "downloadURL": "https://github.com/VeigaPunk/search-ipa/releases/download/v0.1.0-proto/search.ipa",
+          "size": 1951715,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}

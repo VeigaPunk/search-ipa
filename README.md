@@ -14,8 +14,7 @@ in [docs/PARITY.md](docs/PARITY.md). What was and was not verified is in
 
 > [!IMPORTANT]
 > **[Download search.ipa](https://github.com/VeigaPunk/search-ipa/releases/latest/download/search.ipa)**.
-> Always the latest release; iOS 16.0 or newer. This repository is private, so open the
-> link in a browser signed in to a GitHub account that has access.
+> Always the latest release; iOS 16.0 or newer.
 > [Release notes and checksums](https://github.com/VeigaPunk/search-ipa/releases).
 
 Then load the file with any sideloading tool that takes an `.ipa` (IPA Pal, AltStore
@@ -29,6 +28,10 @@ Classic, SideStore, Sideloadly):
 3. If iOS will not open the app: Settings → General → VPN & Device Management → trust
    the developer profile, and turn on Settings → Privacy & Security → Developer Mode if
    asked. Then open **Search**.
+
+AltStore Classic and SideStore can also install it from a source, without handling the
+file: Sources → **+** → paste
+`https://raw.githubusercontent.com/VeigaPunk/search-ipa/main/altstore-source.json`.
 
 The IPA is ad-hoc signed and carries no entitlements, no extensions and no provisioning
 profile, so the tool can sign it with any account; the tool may change the bundle
