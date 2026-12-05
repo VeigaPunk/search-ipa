@@ -10,17 +10,30 @@ What is carried over from the Android release, what is adapted and what is defer
 in [docs/PARITY.md](docs/PARITY.md). What was and was not verified is in
 [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
-## Install (sideload)
+## Get the app
 
-1. Download `search.ipa` from the `v0.1.0-proto` prerelease of this repository.
-2. Open it with AltStore / SideStore (My Apps → **+**) or drag it onto Sideloadly, and
-   sign in with your Apple ID when the tool asks. The tool re-signs the app; a free
-   Apple ID signature lasts seven days.
-3. On the phone: Settings → General → VPN & Device Management → trust your Apple ID,
-   then open **Search**.
+> [!IMPORTANT]
+> **[Download search.ipa](https://github.com/VeigaPunk/search-ipa/releases/latest/download/search.ipa)**.
+> Always the latest release; iOS 16.0 or newer. This repository is private, so open the
+> link in a browser signed in to a GitHub account that has access.
+> [Release notes and checksums](https://github.com/VeigaPunk/search-ipa/releases).
 
-The IPA carries no entitlements beyond what any Apple ID can sign, no extensions and no
-provisioning profile.
+Then load the file with any sideloading tool that takes an `.ipa` (IPA Pal, AltStore
+Classic, SideStore, Sideloadly):
+
+1. Download `search.ipa` on the phone (Safari saves it to Files › Downloads) or on the
+   computer that runs the tool.
+2. In the tool, add the IPA and let it sign and install. AltStore Classic / SideStore:
+   My Apps → **+** → pick the file. Sideloadly: connect the phone, drag the file in,
+   enter your Apple ID, Start.
+3. If iOS will not open the app: Settings → General → VPN & Device Management → trust
+   the developer profile, and turn on Settings → Privacy & Security → Developer Mode if
+   asked. Then open **Search**.
+
+The IPA is ad-hoc signed and carries no entitlements, no extensions and no provisioning
+profile, so the tool can sign it with any account; the tool may change the bundle
+identifier, which the app does not depend on. A free Apple ID signature lasts seven
+days: refresh it in the tool or install again.
 
 ## Layout
 
