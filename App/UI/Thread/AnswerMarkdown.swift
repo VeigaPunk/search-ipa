@@ -162,10 +162,12 @@ private extension TableAlignment {
 }
 
 /// Inline runs → styled text with links. Bold uses the bundled bold face; code gets a sunken
-/// background; a citation is a narrow-no-break-space-padded number on the soft accent.
+/// background; a citation is a no-break-space-padded number on the soft accent.
 enum AnswerInline {
-    /// Narrow no-break space: glues a citation pill to the word before it and pads the number inside.
-    private static let nnbsp = "\u{202F}"
+    /// No-break space: glues a citation pill to the word before it and pads the number inside. U+00A0,
+    /// not the narrow U+202F: the bundled JetBrains Mono has no glyph for that one, and the system
+    /// fallback font made the pill taller and wider than the text around it.
+    private static let nbsp = "\u{00A0}"
 
     static func citationURL(_ number: Int) -> URL? { URL(string: Citations.scheme + String(number)) }
 
@@ -189,9 +191,9 @@ enum AnswerInline {
                 }
                 result += piece
             case let .citation(number):
-                var glue = AttributedString(nnbsp)
-                glue.font = Font.mono(size, weight, relativeTo: style)
-                var chip = AttributedString(nnbsp + String(number) + nnbsp)
+                var glue = AttributedString(nbsp)
+                glue.font = Font.mono(size * 0.3, weight, relativeTo: style)
+                var chip = AttributedString(nbsp + String(number) + nbsp)
                 chip.font = Font.mono(size * 0.72, .semibold, relativeTo: style)
                 chip.foregroundColor = Palette.accent
                 chip.backgroundColor = Palette.accentSoft

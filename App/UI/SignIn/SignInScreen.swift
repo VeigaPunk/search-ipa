@@ -257,6 +257,7 @@ private struct ProviderRoutes: View {
                 .font(ShellFont.bodySmall)
                 .foregroundStyle(Palette.textSubtle)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
                 .padding(.top, 14)
 

@@ -60,8 +60,41 @@ class FixtureUITestCase: XCTestCase {
         let field = waitFor("apikey-field")
         field.tap()
         field.typeText(key)
-        if let name { snap(name) }
+        if let name {
+            // Screenshots blank a secure field, so reveal the (fixture) key for the picture.
+            let show = app.buttons["Show key"].firstMatch
+            if show.exists { show.tap() }
+            snap(name)
+        }
         tap("apikey-submit")
+    }
+
+    /// Scrolls the visible list back to its top.
+    func scrollToTop() {
+        for _ in 0..<8 { app.swipeDown(velocity: .fast) }
+    }
+
+    /// Taps `id` when it shows up within `timeout`; returns whether it did.
+    @discardableResult
+    func tapIfPresent(_ id: String, timeout: TimeInterval = 5) -> Bool {
+        let found = element(id)
+        guard found.waitForExistence(timeout: timeout) else { return false }
+        found.tap()
+        return true
+    }
+
+    /// Pulls the presented sheet `id` down until it is gone.
+    func dismissSheet(_ id: String) {
+        for _ in 0..<3 where element(id).exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+            RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        }
+        // A sheet that scrolls instead of closing: tap the dimmed area above it.
+        if element(id).exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        }
     }
 
     /// Leaves a pushed screen: its back control when it has one, else the edge swipe.
@@ -124,15 +157,38 @@ final class ScreenshotTests: FixtureUITestCase {
         ask("Why are grid-scale batteries taking over peak demand")
         waitFor("thread-view", timeout: 30)
         waitFor("answer-copy", timeout: 90)
-        snap("08-thread-answer")
+        snap("08-thread-answer-end")
+        scrollToTop()
+        snap("09-thread-answer-top")
+        if tapIfPresent("sources-header") {
+            if element("sources-sheet").waitForExistence(timeout: 5) { snap("10-sources-sheet") }
+            dismissSheet("sources-sheet")
+        }
         app.swipeUp()
-        snap("09-thread-answer-scrolled")
+        snap("11-thread-answer-middle")
         if element("thread-menu").exists {
             tap("thread-menu")
-            snap("10-thread-menu")
-            // Dismiss the menu without choosing.
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+            snap("12-thread-menu")
+            if tapIfPresent("export-thread") {
+                if element("export-sheet").waitForExistence(timeout: 5) { snap("13-export-sheet") }
+                dismissSheet("export-sheet")
+            } else {
+                // Dismiss the menu without choosing.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+            }
         }
+        goBack()
+
+        // Switch to Brave Search (Save history off by default): the answer is session-only.
+        waitFor("home-view")
+        tap("provider-pill")
+        tap("switch-BRAVE")
+        waitFor("home-view")
+        ask("fixture:short What does a heat pump do")
+        waitFor("thread-view", timeout: 30)
+        waitFor("answer-copy", timeout: 90)
+        scrollToTop()
+        snap("14-thread-brave-session-only")
         goBack()
 
         // Discover and Library.
@@ -140,22 +196,34 @@ final class ScreenshotTests: FixtureUITestCase {
         app.tabBars.buttons["Discover"].tap()
         waitFor("discover-view")
         _ = app.staticTexts.element(boundBy: 6).waitForExistence(timeout: 10)
-        snap("11-discover")
+        snap("15-discover")
         app.tabBars.buttons["Library"].tap()
         waitFor("library-view")
-        snap("12-library")
+        snap("16-library")
 
         // Settings, then the dark theme.
         app.tabBars.buttons["Home"].tap()
         tap("open-settings")
         waitFor("settings-view")
-        snap("13-settings")
+        snap("17-settings")
         app.swipeUp()
-        snap("14-settings-lower")
+        snap("18-settings-lower")
         let dark = app.buttons["Dark"].firstMatch
         if dark.waitForExistence(timeout: 5) {
             dark.tap()
-            snap("15-settings-dark")
+            snap("19-settings-dark")
+            // The kept thread again, in the dark theme.
+            goBack()
+            waitFor("home-view")
+            app.tabBars.buttons["Library"].tap()
+            waitFor("library-view")
+            let row = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'grid-scale'")).firstMatch
+            if row.waitForExistence(timeout: 5) {
+                row.tap()
+                waitFor("thread-view", timeout: 20)
+                scrollToTop()
+                snap("20-thread-dark")
+            }
         }
     }
 
@@ -169,7 +237,16 @@ final class ScreenshotTests: FixtureUITestCase {
         ask("fixture:short How does a heat pump work")
         waitFor("thread-view", timeout: 30)
         waitFor("answer-copy", timeout: 90)
-        snap("20-thread-exa")
+        snap("30-thread-exa")
+
+        // A slow follow-up: picture it mid-stream, then Stop keeps the partial text.
+        ask("fixture:slow And in a cold climate")
+        waitFor("ask-stop", timeout: 30)
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        snap("31-thread-streaming")
+        tap("ask-stop")
+        waitFor("answer-retry", timeout: 20)
+        snap("32-thread-stopped")
 
         app.terminate()
         launch(reset: false)
@@ -178,7 +255,26 @@ final class ScreenshotTests: FixtureUITestCase {
         waitFor("library-view")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'heat pump'")).firstMatch.waitForExistence(timeout: 10),
                       "the kept thread should be listed after a relaunch")
-        snap("21-library-after-relaunch")
+        snap("33-library-after-relaunch")
+    }
+}
+
+extension ScreenshotTests {
+    /// A wrong key is refused by the provider's key check and nothing is stored.
+    func testRejectedKeyShowsTheProviderMessage() {
+        launch()
+        waitFor("provider-tile-PARALLEL", timeout: 30)
+        tap("provider-tile-PARALLEL")
+        tap("apikey-route")
+        let field = waitFor("apikey-field")
+        field.tap()
+        field.typeText("not-a-real-key")
+        let show = app.buttons["Show key"].firstMatch
+        if show.exists { show.tap() }
+        tap("apikey-submit")
+        waitFor("apikey-error", timeout: 30)
+        snap("34-key-rejected")
+        XCTAssertFalse(element("home-view").exists, "a refused key must not sign in")
     }
 }
 
@@ -199,14 +295,14 @@ final class AccountSignInTests: FixtureUITestCase {
 
         let link = app.webViews.links.matching(NSPredicate(format: "label CONTAINS[c] 'Google'")).firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 30), "the fixture login page should show")
-        snap("30-exa-login-page")
+        snap("40-exa-login-page")
         link.tap()
         waitFor("home-view", timeout: 30)
-        snap("31-home-exa-account")
+        snap("41-home-exa-account")
         ask("Why are grid-scale batteries taking over peak demand")
         waitFor("thread-view", timeout: 30)
         waitFor("answer-copy", timeout: 120)
-        snap("32-thread-exa-account")
+        snap("42-thread-exa-account")
     }
 
     /// Parallel: device grant; the approval page opens in Safari.
@@ -221,8 +317,8 @@ final class AccountSignInTests: FixtureUITestCase {
         XCTAssertTrue(approve.waitForExistence(timeout: 40), "the fixture approval page should open in Safari")
         approve.tap()
         app.activate()
-        if element("device-code").waitForExistence(timeout: 3) { snap("40-parallel-device-waiting") }
+        if element("device-code").waitForExistence(timeout: 3) { snap("43-parallel-device-waiting") }
         waitFor("home-view", timeout: 40)
-        snap("41-home-parallel-account")
+        snap("44-home-parallel-account")
     }
 }
