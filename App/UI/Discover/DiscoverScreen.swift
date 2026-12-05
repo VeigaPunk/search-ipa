@@ -26,9 +26,13 @@ struct DiscoverScreen: View {
         .animation(.easeInOut(duration: 0.2), value: model.actionError)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("discover-view")
-        .task(id: app.activeProvider) {
+        .task {
+            // The first visit loads the current topic; coming back to the tab keeps what is loaded.
+            model.appeared(backend: app.container.backend)
+        }
+        .onChange(of: app.activeProvider) { _ in
             // Another provider's stories replace this one's.
-            model.providerChanged(to: app.activeProvider, backend: app.container.backend)
+            model.providerChanged(backend: app.container.backend)
         }
     }
 
@@ -134,8 +138,6 @@ final class DiscoverModel: ObservableObject {
     @Published var actionError: String?
 
     private var loads: [DiscoverTopic: Task<Void, Never>] = [:]
-    private var provider: Provider?
-    private var started = false
 
     private static let genericLoadError = "Couldn't load stories. Please try again."
 
@@ -146,16 +148,16 @@ final class DiscoverModel: ObservableObject {
         load(topic, force: false, backend: backend)
     }
 
-    func providerChanged(to provider: Provider?, backend: SearchBackend) {
-        if started && provider == self.provider { return }
-        let reload = started
-        started = true
-        self.provider = provider
-        if reload {
-            loads.values.forEach { $0.cancel() }
-            loads.removeAll()
-            feeds.removeAll()
-        }
+    /// Loads the current topic unless it already has a feed (loaded, loading or failed).
+    func appeared(backend: SearchBackend) {
+        if feeds[topic] == nil { load(topic, force: false, backend: backend) }
+    }
+
+    /// Drops every topic's stories (they came from the provider that was active) and loads the current one.
+    func providerChanged(backend: SearchBackend) {
+        loads.values.forEach { $0.cancel() }
+        loads.removeAll()
+        feeds.removeAll()
         load(topic, force: false, backend: backend)
     }
 

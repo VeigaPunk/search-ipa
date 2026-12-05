@@ -6,6 +6,7 @@ import UIKit
 /// about (Android ui/settings/SettingsScreen.kt).
 struct SettingsScreen: View {
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var library: ThreadListModel
 
     /// The provider whose sign-out waits for confirmation.
     @State private var confirmSignOut: Provider?
@@ -68,7 +69,7 @@ struct SettingsScreen: View {
                 }
 
                 SettingsSection("History") {
-                    let count = app.threads.count
+                    let count = library.threads.count
                     SettingRow(
                         symbol: "trash",
                         title: "Clear history",

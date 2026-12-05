@@ -5,6 +5,7 @@ import SwiftUI
 /// a title/question filter, and delete with Undo (swipe or the row's menu).
 struct LibraryScreen: View {
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var library: ThreadListModel
 
     @State private var query = ""
     @State private var toast: ThreadToast?
@@ -16,7 +17,7 @@ struct LibraryScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if !app.threads.isEmpty {
+            if !library.threads.isEmpty {
                 searchField
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
@@ -84,8 +85,8 @@ struct LibraryScreen: View {
 
     @ViewBuilder
     private func content(now: Date) -> some View {
-        let sections = LibrarySection.build(app.threads, query: query, now: now)
-        if app.threads.isEmpty {
+        let sections = LibrarySection.build(library.threads, query: query, now: now)
+        if library.threads.isEmpty {
             LibraryEmptyNotice(
                 symbol: "books.vertical",
                 title: "Your library is empty",

@@ -12,10 +12,13 @@ struct ThreadScreen: View {
     let threadId: String
 
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var library: ThreadListModel
 
     @State private var sourcesFor: ThreadSourcesSelection?
     @State private var exportShown = false
     @State private var pendingExport: ThreadExportFormat?
+    /// A chosen export is being written (a long thread's PDF takes a moment).
+    @State private var exporting = false
     @State private var confirmDelete = false
     @State private var deleting = false
     @State private var toast: ThreadToast?
@@ -37,7 +40,7 @@ struct ThreadScreen: View {
 
     var body: some View {
         Group {
-            if let thread = app.thread(threadId) {
+            if let thread = library.thread(threadId) {
                 page(thread)
             } else if deleting {
                 Palette.background
@@ -322,7 +325,7 @@ struct ThreadScreen: View {
                     Image(systemName: "arrow.down.doc")
                 }
             }
-            .disabled(busy || exported == nil)
+            .disabled(busy || exporting || exported == nil)
             .accessibilityIdentifier("export-thread")
             Divider()
             Button(role: .destructive) {
@@ -380,18 +383,35 @@ struct ThreadScreen: View {
         ThreadLinks.share(text: text, subject: exported.title)
     }
 
+    /// Writes the chosen export off the main thread (a long thread's PDF takes a while), then opens
+    /// the share sheet. An export that is not ready at once says so meanwhile.
     private func runPendingExport(_ thread: SearchThread) {
-        guard let format = pendingExport else { return }
+        guard let format = pendingExport, !exporting else { return }
         pendingExport = nil
-        do {
-            let url = try ThreadExportFile.write(thread, settings: app.settings, format: format)
-            ThreadLinks.share([url]) { completed in
-                // The copy handed to the chosen app is no longer needed.
-                try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-                if completed { toast = ThreadToast(message: "Exported") }
+        exporting = true
+        let settings = app.settings
+        Task {
+            let preparing = ThreadToast(message: "Preparing export…")
+            let notice = Task {
+                try await Task.sleep(nanoseconds: 300_000_000)
+                toast = preparing
             }
-        } catch {
-            toast = ThreadToast(message: "Couldn't export this thread. Please try again.")
+            let written = await Task.detached(priority: .userInitiated) {
+                Result { try ThreadExportFile.write(thread, settings: settings, format: format) }
+            }.value
+            notice.cancel()
+            exporting = false
+            if toast == preparing { toast = nil }
+            switch written {
+            case let .success(url):
+                ThreadLinks.share([url]) { completed in
+                    // The copy handed to the chosen app is no longer needed.
+                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                    if completed { toast = ThreadToast(message: "Exported") }
+                }
+            case .failure:
+                toast = ThreadToast(message: "Couldn't export this thread. Please try again.")
+            }
         }
     }
 

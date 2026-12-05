@@ -21,7 +21,7 @@ commit is under the repository's Actions tab (workflow **iOS**); its artifacts a
 
 ## Unit tests (Linux and macOS)
 
-`SearchCore` has 370 XCTest cases, run on Linux in the `swift:6.2-noble` container
+`SearchCore` has 385 XCTest cases, run on Linux in the `swift:6.2-noble` container
 (`bash tools/swift-linux.sh test`) and again on the macOS runner (`swift test`). They
 prove, against handwritten and fixture-server-shaped fixtures:
 
@@ -49,7 +49,9 @@ prove, against handwritten and fixture-server-shaped fixtures:
   CODE_SIGNING_ALLOWED=NO`, then an ad-hoc `codesign` without entitlements, zipped as
   `Payload/Search.app` → `search.ipa`. The step prints the plist keys, `lipo -info`,
   the signature and the (empty) entitlements, and fails if a provisioning profile or
-  `PlugIns/` is present.
+  `PlugIns/` is present, or if the IPA's `Info.plist` has `NSAppTransportSecurity`
+  (the plain-HTTP loopback exception is in the Debug simulator build only, for the
+  fixture server; it prints that build's value).
 
 The downloaded IPA was also inspected on Linux: `Payload/Search.app/` layout,
 `Info.plist` (`CFBundleIdentifier` `com.searchapk.app`, `CFBundleExecutable` `Search`,
@@ -93,3 +95,21 @@ result of each run is in its log):
 
 Finally the workflow installs the same simulator build with `simctl install`, launches
 it with `simctl launch` and takes a plain `simctl io screenshot`.
+
+## 0.1.1 (backend wiring)
+
+Run on Linux for this version, besides the unit tests above:
+
+- The app's `URLSessionTransport` compiled against the Linux Foundation and pointed at a
+  local server streaming 2 MB of server-sent events in 16 KB writes: all 21,962 events
+  arrived, the last one intact; a refused `GET` was tried three times (1.5 s of waits)
+  and a refused `POST` once, both ending in the "Couldn't reach" error; a refused
+  stream ended in the same error. Line splitting across arbitrary chunk ends (CRLF,
+  split UTF-8 characters) is covered by the unit tests.
+- Release-build micro-benchmarks (medians, same machine): parsing a 20,000-character
+  answer delivered in 400 deltas took 908 ms re-parsing the whole answer each time and
+  34 ms with the incremental parser; splitting a 2 MB event stream into lines took 65 ms
+  byte by byte and 10 ms chunk by chunk.
+
+Not run on Linux: everything in `App/` other than the transport (SwiftUI, Keychain,
+the release Info.plist step); the CI run of the version's commit covers those.

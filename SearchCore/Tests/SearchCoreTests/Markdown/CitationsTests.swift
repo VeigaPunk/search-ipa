@@ -80,9 +80,33 @@ final class CitationsTests: XCTestCase {
         )
     }
 
-    func testStreamingAnswerKeepsUnmatchedMarkers() {
-        let text = "Partial [1], then [2][3]."
-        XCTAssertEqual(Citations.displayable(text, sourceCount: 0, streaming: true), text)
+    func testStreamingAnswerWithoutSourcesHidesMarkersIncludingOneStillBeingWritten() {
+        XCTAssertEqual(Citations.displayable("Partial [1], then [2][3].", sourceCount: 0, streaming: true), "Partial, then.")
+        XCTAssertEqual(Citations.displayable("Claim [1]. Next [2", sourceCount: 0, streaming: true), "Claim. Next")
+        XCTAssertEqual(Citations.displayable("Claim [1, 2", sourceCount: 0, streaming: true), "Claim")
+        XCTAssertEqual(Citations.displayable("Claim [12, ", sourceCount: 0, streaming: true), "Claim")
+        // Not markers: code, escaped brackets, links, numbers without a bracket, a bracket alone.
+        let kept = "Code `xs[1]` and \\[2] and [3](https://a.example) in 2024 ["
+        XCTAssertEqual(Citations.displayable(kept, sourceCount: 0, streaming: true), kept)
+        XCTAssertEqual(Citations.displayable("Escaped \\[2", sourceCount: 0, streaming: true), "Escaped \\[2")
+    }
+
+    func testStreamingAnswerWithSourcesKeepsMarkersForCitations() {
+        let text = "Partial [1], then [2][3]. Next [4"
+        XCTAssertEqual(Citations.displayable(text, sourceCount: 2, streaming: true), text)
+        XCTAssertEqual(
+            AnswerMarkdown.answer("Fact [1][2].", sourceCount: 2, streaming: true),
+            [.paragraph([.text("Fact ", .plain), .citation(1), .citation(2), .text(".", .plain)])]
+        )
+        XCTAssertEqual(
+            AnswerMarkdown.answer("Fact [1][2].", sourceCount: 0, streaming: true),
+            [.paragraph([.text("Fact.", .plain)])]
+        )
+    }
+
+    func testACodeSpanEndsWithItsParagraph() {
+        XCTAssertEqual(linkify("Open ` tick\n\nNext [1] `"), "Open ` tick\n\nNext \(cite(1)) `")
+        XCTAssertEqual(linkify("Wrapped `a\nb[1]` [2]"), "Wrapped `a\nb[1]` \(cite(2))")
     }
 
     func testFinishedAnswerDoesNotRemoveBracketedNumbersFromCodeOrLinks() {

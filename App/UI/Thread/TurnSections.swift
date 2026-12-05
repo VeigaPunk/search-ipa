@@ -409,8 +409,12 @@ struct ThreadAnswerSection: View {
     let turn: Turn
     let onOpenLink: (String) -> Void
 
+    /// Keeps the parsed blocks between renders: while the answer streams, each update parses only
+    /// what follows its last finished paragraph.
+    @State private var parsed = AnswerBlocksCache()
+
     var body: some View {
-        let blocks = AnswerMarkdown.answer(turn.answer, sourceCount: turn.sources.count, streaming: turn.status == .streaming)
+        let blocks = parsed.blocks(turn.answer, sourceCount: turn.sources.count, streaming: turn.status == .streaming)
         VStack(alignment: .leading, spacing: 0) {
             ThreadAnswerHeader()
             AnswerMarkdownView(blocks: blocks)

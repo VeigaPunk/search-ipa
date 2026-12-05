@@ -24,23 +24,34 @@ struct MarkdownParser {
         inline = InlineParser(definitions: Self.collectDefinitions(lines), sourceCount: sourceCount)
     }
 
-    func parse() -> [MarkdownBlock] { parseBlocks(lines) }
+    func parse() -> [MarkdownBlock] { parseBlocks(lines).blocks }
+
+    /// The top-level blocks with the index of the line each one starts on.
+    func parseTopLevel() -> (blocks: [MarkdownBlock], starts: [Int]) { parseBlocks(lines) }
 
     // MARK: - Blocks
 
-    private func parseBlocks(_ lines: [Line]) -> [MarkdownBlock] {
+    private func parseBlocks(_ lines: [Line]) -> (blocks: [MarkdownBlock], starts: [Int]) {
         var blocks: [MarkdownBlock] = []
+        var starts: [Int] = []
         var paragraph: [Line] = []
+        var paragraphStart = 0
         var i = 0
+
+        func add(_ block: MarkdownBlock, _ start: Int) {
+            blocks.append(block)
+            starts.append(start)
+        }
 
         func flushParagraph() {
             guard !paragraph.isEmpty else { return }
-            blocks.append(.paragraph(inline.parse(Self.paragraphText(paragraph))))
+            add(.paragraph(inline.parse(Self.paragraphText(paragraph))), paragraphStart)
             paragraph.removeAll()
         }
 
         while i < lines.count {
             let line = lines[i]
+            let start = i
             if Self.isBlank(line) {
                 flushParagraph()
                 i += 1
@@ -59,7 +70,7 @@ struct MarkdownParser {
                     i += 1
                 }
                 while let last = code.last, Self.isBlank(last) { code.removeLast() }
-                blocks.append(.code(language: nil, text: code.map { String($0) }.joined(separator: "\n")))
+                add(.code(language: nil, text: code.map { String($0) }.joined(separator: "\n")), start)
                 continue
             }
             if let fence = Self.fenceOpen(line) {
@@ -72,24 +83,24 @@ struct MarkdownParser {
                     if Self.fenceCloses(current, fence) { break }
                     code.append(Self.dropSpaces(current, fence.indent))
                 }
-                blocks.append(.code(language: fence.language, text: code.map { String($0) }.joined(separator: "\n")))
+                add(.code(language: fence.language, text: code.map { String($0) }.joined(separator: "\n")), start)
                 continue
             }
             if let heading = Self.atxHeading(line) {
                 flushParagraph()
-                blocks.append(.heading(level: heading.level, content: inline.parse(heading.text)))
+                add(.heading(level: heading.level, content: inline.parse(heading.text)), start)
                 i += 1
                 continue
             }
             if !paragraph.isEmpty, let level = Self.setextLevel(line) {
-                blocks.append(.heading(level: level, content: inline.parse(Self.paragraphText(paragraph))))
+                add(.heading(level: level, content: inline.parse(Self.paragraphText(paragraph))), paragraphStart)
                 paragraph.removeAll()
                 i += 1
                 continue
             }
             if Self.isThematicBreak(line) {
                 flushParagraph()
-                blocks.append(.thematicBreak)
+                add(.thematicBreak, start)
                 i += 1
                 continue
             }
@@ -109,20 +120,20 @@ struct MarkdownParser {
                     }
                     i += 1
                 }
-                blocks.append(.quote(parseBlocks(inner)))
+                add(.quote(parseBlocks(inner).blocks), start)
                 continue
             }
             if let marker = Self.listMarker(line),
                paragraph.isEmpty || (!marker.isEmpty && (!marker.ordered || marker.number == 1)) {
                 flushParagraph()
                 let list = parseList(lines, from: i, first: marker)
-                blocks.append(list.block)
+                add(list.block, start)
                 i = list.next
                 continue
             }
             if let table = tableAt(lines, i) {
                 flushParagraph()
-                blocks.append(.table(table.table))
+                add(.table(table.table), start)
                 i = table.next
                 continue
             }
@@ -130,11 +141,12 @@ struct MarkdownParser {
                 i += 1
                 continue
             }
+            if paragraph.isEmpty { paragraphStart = i }
             paragraph.append(line)
             i += 1
         }
         flushParagraph()
-        return blocks
+        return (blocks, starts)
     }
 
     private func parseList(_ lines: [Line], from start: Int, first: ListMarker) -> (block: MarkdownBlock, next: Int) {
@@ -170,7 +182,7 @@ struct MarkdownParser {
         let parsed = items.map { item -> MarkdownListItem in
             var item = item
             while let last = item.last, Self.isBlank(last) { item.removeLast() }
-            return MarkdownListItem(blocks: parseBlocks(item))
+            return MarkdownListItem(blocks: parseBlocks(item).blocks)
         }
         return (.list(ordered: first.ordered, start: first.ordered ? first.number : 1, items: parsed), i)
     }

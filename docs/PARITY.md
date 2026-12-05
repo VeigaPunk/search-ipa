@@ -42,7 +42,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Brave answers (`POST /res/v1/chat/completions`, `<citation>` tags, research stages, Knowledge gaps) | Ported | |
 | Brave Search-only key: fallback digest of up to ten web results, plan notice once per thread | Ported | |
 | Streaming text with a progress line; skeleton while waiting | Ported | The highlight sweeps across the progress text every 1.6 s, as on Android; it stays still when Reduce Motion is on. |
-| Numbered citation chips, Sources row, Sources sheet | Ported | |
+| Numbered citation chips, Sources row, Sources sheet | Adapted | While an answer streams before any source has arrived (an Exa API answer gets its sources at the end), its `[1]` markers are hidden instead of shown as raw text; they become chips once sources exist, as on Android. |
 | Markdown answers: headings, lists, tables, code blocks, quotes, links | Ported | Own block parser (`SearchCore/Markdown`). Italic text may render upright: no italic font file is bundled (Android synthesises it). |
 | Follow-up in the same thread; suggested questions | Ported | |
 | Stop keeps partial text and offers Retry; Retry uses the provider active now | Ported | |
@@ -51,7 +51,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Answers keep streaming when you leave the thread screen | Ported | Inside the running app. iOS suspends a backgrounded app after a short time, which pauses or drops the stream; the turn then ends as failed or stopped and can be retried. |
 | Opening a source or link | Adapted | In-app Safari view (`SFSafariViewController`) instead of a Custom Tab; only http and https links open. |
 | Error notices: invalid key, out of credits, rate limited, network, server | Ported | Same categories and copy. |
-| Per-request read timeouts (60 s; 5 min for an Agent run) | Adapted | `URLSession` idle timeouts: 60 s for plain requests, 1 h for streamed ones (the Android app documents "no idle timeout" for answer streams). |
+| Per-request read timeouts (60 s; 5 min for an Agent run) | Adapted | `URLSession` idle timeouts: 60 s for plain requests, 1 h for streamed ones (the Android app documents "no idle timeout" for answer streams); 2 h at most per request. A `GET` (key checks, OAuth metadata, Brave news) is sent up to three times when the connection drops, is refused or its DNS lookup fails, or the server answers 502, 503 or 504, waiting 0.5 s and then 1 s; other requests and streams are sent once. |
 
 ## Discover, Library, export
 
@@ -60,7 +60,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Discover: topics, pull to refresh, story cards, tap asks `Tell me about: <title>` with News focus, open icon opens the publisher page | Ported | Same per-provider requests (Exa `/search` or MCP advanced search, Parallel `/v1/search`, Brave `/res/v1/news/search`). |
 | Discover remembers the selected topic across restarts | Deferred | Starts on Top each launch; small state not wired in the prototype. |
 | Library: threads by recency, search by title or question, swipe to delete with Undo, row menu, **Not saved** marker | Ported | |
-| Export a thread as Markdown, PDF (A4) or plain text through the system file picker | Adapted | The file goes to the iOS share sheet, which offers "Save to Files" and other apps. "Exported" shows once the chosen action completes; nothing shows when the sheet is cancelled. |
+| Export a thread as Markdown, PDF (A4) or plain text through the system file picker | Adapted | The file goes to the iOS share sheet, which offers "Save to Files" and other apps. The file is written off the main thread; "Preparing export…" shows if that takes more than a moment. "Exported" shows once the chosen action completes; nothing shows when the sheet is cancelled. |
 | Share thread (kept answers only); each exported answer ends with the AI-and-provider line | Ported | |
 
 ## Providers, history and settings
@@ -77,7 +77,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Default mode | Ported | |
 | Clear history | Ported | |
 | Open-source licences | Adapted | Lists what the iOS app ships: this app's MIT licence and JetBrains Mono's OFL. The Android list also covers Android-only libraries. |
-| Version row | Adapted | Shows the iOS prototype version (0.1.0). |
+| Version row | Adapted | Shows the iOS prototype version (0.1.1). |
 
 ## Design
 

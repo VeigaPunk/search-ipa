@@ -14,6 +14,7 @@ struct SearchApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(model.library)
                 .preferredColorScheme(model.colorScheme)
                 .tint(Palette.accent)
                 .task { await model.start() }

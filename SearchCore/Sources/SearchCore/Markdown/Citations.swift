@@ -47,10 +47,72 @@ public enum Citations {
         rewrite(markdown, sourceCount: Int.max) { n in mapping(n).map { "[\($0)]" } ?? "" }
     }
 
-    /// Finished answers hide markers whose sources never arrived; streaming answers remain verbatim.
+    /// Finished answers hide markers whose sources never arrived. A streaming answer keeps its
+    /// markers once it has sources (they become citations); before any source has arrived its
+    /// markers are hidden, with a marker still being written at the very end, so raw `[1]` text
+    /// never shows while the answer streams.
     public static func displayable(_ markdown: String, sourceCount: Int, streaming: Bool) -> String {
-        if streaming { return markdown }
+        if streaming {
+            guard sourceCount == 0 else { return markdown }
+            return droppingTrailingPartialMarker(renumber(markdown) { _ in nil })
+        }
         return renumber(markdown) { n in (n == 0 || n <= sourceCount) ? n : nil }
+    }
+
+    /// `text` without a trailing `[n`, `[n,` or `[n, m` (a marker cut off by the stream) and the space before it.
+    private static func droppingTrailingPartialMarker(_ text: String) -> String {
+        let scalars = text.unicodeScalars
+        var index = scalars.endIndex
+        var digits = 0
+        while index > scalars.startIndex {
+            let previous = scalars.index(before: index)
+            let c = scalars[previous]
+            if isDigit(c) {
+                digits += 1
+            } else if c != "," && c != " " && c != "\t" {
+                break
+            }
+            index = previous
+        }
+        guard digits > 0, index > scalars.startIndex else { return text }
+        var open = scalars.index(before: index)
+        guard scalars[open] == "[", isDigit(scalars[index]) else { return text }
+        if open > scalars.startIndex {
+            let before = scalars.index(before: open)
+            // An escaped bracket is text, not a marker.
+            if scalars[before] == "\\" { return text }
+            if scalars[before] == " " { open = before }
+        }
+        return String(text.unicodeScalars[..<open])
+    }
+
+    /// For parsing a growing answer piece by piece: the lines where rewriting could restart, by
+    /// line index, with each line's UTF-8 offset. Such a line is complete, follows an empty line
+    /// outside any fence, and does not start with whitespace (so it cannot continue indented code).
+    /// `hasDefinitions` is true when any line looks like a reference definition (`[label]: …`):
+    /// those apply to the whole text, so it must be rewritten whole.
+    static func independentLines(_ markdown: String) -> (starts: [Int: Int], hasDefinitions: Bool) {
+        let all = Array(markdown.unicodeScalars)
+        var starts: [Int: Int] = [:]
+        var hasDefinitions = false
+        var fence: Fence?
+        var offset = 0
+        var previousEmpty = false
+        for (index, line) in splitLinesKeepingEnds(all).enumerated() {
+            if !hasDefinitions && definitionLabel(line, from: 0) != nil { hasDefinitions = true }
+            if fence == nil, previousEmpty, line.last == "\n", let first = line.first,
+               first != " ", first != "\t", first != "\n" {
+                starts[index] = offset
+            }
+            if let open = fence {
+                if open.closes(line) { fence = nil }
+            } else if let opening = Fence.openedBy(line) {
+                fence = opening
+            }
+            previousEmpty = line.count == 1 && line[0] == "\n"
+            for c in line { offset += UTF8.width(c) }
+        }
+        return (starts, hasDefinitions)
     }
 
     // MARK: - Rewriting
@@ -153,16 +215,22 @@ public enum Citations {
             var run = i
             while run < s.count && s[run] == "`" { run += 1 }
             let length = run - i
-            var search = run
-            while search < s.count {
-                guard let close = s[search...].firstIndex(of: "`") else { break }
-                var closeEnd = close
+            var j = run
+            while j < s.count {
+                let c = s[j]
+                // A code span ends with its paragraph (as in the Markdown parser).
+                if c == "\n", j + 1 < s.count, s[j + 1] == "\n" || s[j + 1] == "\r" { break }
+                guard c == "`" else {
+                    j += 1
+                    continue
+                }
+                var closeEnd = j
                 while closeEnd < s.count && s[closeEnd] == "`" { closeEnd += 1 }
-                if closeEnd - close == length {
+                if closeEnd - j == length {
                     copy(closeEnd, &out)
                     return
                 }
-                search = closeEnd
+                j = closeEnd
             }
             // No closing run: the backticks are literal text.
             copy(run, &out)

@@ -29,8 +29,9 @@ final class AppContainer {
         #endif
 
         let network = URLSessionTransport()
-        if let fixtureBase {
-            transport = HostRewritingTransport(base: fixtureBase, inner: network)
+        let fixtureRouting = fixtureBase.map { HostRewritingTransport(base: $0, inner: network) }
+        if let fixtureRouting {
+            transport = fixtureRouting
         } else {
             transport = network
         }
@@ -56,8 +57,8 @@ final class AppContainer {
             auth?.state.value.activeProvider
         }
         let web = WebSignInPresenter()
-        if let fixtureBase {
-            presenter = FixtureSignInPresenter(routing: HostRewritingTransport(base: fixtureBase, inner: network), inner: web)
+        if let fixtureRouting {
+            presenter = FixtureSignInPresenter(routing: fixtureRouting, inner: web)
         } else {
             presenter = web
         }

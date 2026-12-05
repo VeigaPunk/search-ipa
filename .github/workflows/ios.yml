@@ -82,9 +82,16 @@ jobs:
           ls -l "$OUT/search.ipa"
           shasum -a 256 "$OUT/search.ipa"
           plist="$OUT/ipa/Payload/Search.app/Info.plist"
-          for key in CFBundleIdentifier CFBundleExecutable CFBundleShortVersionString MinimumOSVersion UIDeviceFamily UILaunchScreen CFBundleIcons; do
+          for key in CFBundleIdentifier CFBundleExecutable CFBundleShortVersionString CFBundleVersion MinimumOSVersion UIDeviceFamily UILaunchScreen CFBundleIcons; do
             printf '%s = ' "$key"; /usr/libexec/PlistBuddy -c "Print :$key" "$plist"
           done
+          # Plain-HTTP loopback is for the Debug fixture runs only: the release IPA must not allow it.
+          if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" 2>/dev/null; then
+            echo "::error::the release IPA carries NSAppTransportSecurity"; exit 1
+          fi
+          echo "NSAppTransportSecurity: absent from the release IPA"
+          printf 'Debug simulator app NSAppTransportSecurity = '
+          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$DD/Build/Products/Debug-iphonesimulator/Search.app/Info.plist"
           lipo -info "$OUT/ipa/Payload/Search.app/Search"
           codesign -dvv "$OUT/ipa/Payload/Search.app" 2>&1 | sed -n "1,12p"
           echo "--- entitlements (expect none) ---"

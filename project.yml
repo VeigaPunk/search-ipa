@@ -12,8 +12,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1.1"
+    CURRENT_PROJECT_VERSION: "2"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
@@ -55,9 +55,27 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - com.searchapk.app
-        # Loopback HTTP only (the debug fixture server); every provider host stays HTTPS-only.
+        # Loopback HTTP for Debug builds only (the fixture server of the UI tests); every provider
+        # host stays HTTPS-only. Release builds use a copy without this key (preBuildScripts).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+    preBuildScripts:
+      - name: Release Info.plist without the loopback exception
+        inputFiles:
+          - $(SRCROOT)/App/Info.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/Info-Release.plist
+        script: |
+          set -euo pipefail
+          # Drops the NSAppTransportSecurity dictionary (one level, as XcodeGen writes it).
+          awk '/<key>NSAppTransportSecurity<\/key>/ { skip = 1; next }
+               skip && /<\/dict>/ { skip = 0; next }
+               !skip' "$SCRIPT_INPUT_FILE_0" > "$SCRIPT_OUTPUT_FILE_0"
+          plutil -lint "$SCRIPT_OUTPUT_FILE_0"
+          if grep -q NSAppTransportSecurity "$SCRIPT_OUTPUT_FILE_0"; then
+            echo "error: NSAppTransportSecurity is still in $SCRIPT_OUTPUT_FILE_0" >&2
+            exit 1
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.searchapk.app
@@ -69,6 +87,11 @@ targets:
         CODE_SIGN_IDENTITY: ""
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
         CODE_SIGN_ENTITLEMENTS: ""
+      configs:
+        Debug:
+          INFOPLIST_FILE: App/Info.plist
+        Release:
+          INFOPLIST_FILE: $(DERIVED_FILE_DIR)/Info-Release.plist
   SearchUITests:
     type: bundle.ui-testing
     platform: iOS

@@ -89,6 +89,97 @@ public protocol HTTPTransport: Sendable {
     func stream(_ request: HTTPRequest) async throws -> HTTPStreamResponse
 }
 
+/// Splits a body that arrives in chunks of any size into lines for `HTTPStreamResponse.lines`:
+/// each "\n" ends a line and one "\r" before it is dropped ("\r\n"); an empty line comes out as "".
+/// A line is decoded as UTF-8 once it is complete, so a character split across chunks stays whole.
+public struct LineSplitter: Sendable {
+    /// The start of a line whose end has not arrived yet.
+    private var pending: [UInt8] = []
+
+    public init() {}
+
+    public mutating func append(_ chunk: Data, _ emit: (String) -> Void) {
+        chunk.withUnsafeBytes { append($0, emit) }
+    }
+
+    public mutating func append(_ chunk: UnsafeRawBufferPointer, _ emit: (String) -> Void) {
+        var start = 0
+        while let newline = chunk[start...].firstIndex(of: UInt8(ascii: "\n")) {
+            if pending.isEmpty {
+                var end = newline
+                if end > start && chunk[end - 1] == UInt8(ascii: "\r") { end -= 1 }
+                emit(String(decoding: UnsafeRawBufferPointer(rebasing: chunk[start..<end]), as: UTF8.self))
+            } else {
+                pending.append(contentsOf: chunk[start..<newline])
+                emit(takePending())
+            }
+            start = newline + 1
+        }
+        if start < chunk.count { pending.append(contentsOf: chunk[start...]) }
+    }
+
+    /// The last line when the body did not end with a line break.
+    public mutating func finish() -> String? {
+        pending.isEmpty ? nil : takePending()
+    }
+
+    private mutating func takePending() -> String {
+        if pending.last == UInt8(ascii: "\r") { pending.removeLast() }
+        let line = String(decoding: pending, as: UTF8.self)
+        pending.removeAll(keepingCapacity: true)
+        return line
+    }
+}
+
+/// When a transport sends a request again after a transient failure. Only `GET` and `HEAD`
+/// requests (idempotent, bodiless: key checks, OAuth metadata, Brave news) are retried; any other
+/// method, and every stream, is sent once. A transient failure is a connection-level error the
+/// transport recognises, or a 502, 503 or 504 answer. Attempts are bounded (`maxAttempts` in all)
+/// and spaced by `baseDelay`, then twice that, and so on; cancellation ends the wait at once.
+public struct RetryPolicy: Sendable {
+    public var maxAttempts: Int
+    public var baseDelay: TimeInterval
+
+    public init(maxAttempts: Int = 3, baseDelay: TimeInterval = 0.5) {
+        self.maxAttempts = maxAttempts
+        self.baseDelay = baseDelay
+    }
+
+    public static let transientStatuses: Set<Int> = [502, 503, 504]
+
+    public func retries(_ request: HTTPRequest) -> Bool {
+        let method = request.method.uppercased()
+        return method == "GET" || method == "HEAD"
+    }
+
+    /// The wait before attempt `attempt` (2, 3, …).
+    public func delay(before attempt: Int) -> TimeInterval {
+        baseDelay * Double(1 << max(0, attempt - 2))
+    }
+
+    /// Runs `send` for `request` until it succeeds, fails for good, or the attempts run out; the
+    /// last answer or error is the result. `isTransient` tells which errors are worth another try.
+    public func run(
+        _ request: HTTPRequest,
+        isTransient: (Error) -> Bool,
+        sleep: (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+        send: () async throws -> HTTPResponse
+    ) async throws -> HTTPResponse {
+        let attempts = retries(request) ? max(1, maxAttempts) : 1
+        var attempt = 1
+        while true {
+            do {
+                let response = try await send()
+                if attempt >= attempts || !Self.transientStatuses.contains(response.status) { return response }
+            } catch {
+                if attempt >= attempts || error is CancellationError || Task.isCancelled || !isTransient(error) { throw error }
+            }
+            attempt += 1
+            try await sleep(delay(before: attempt))
+        }
+    }
+}
+
 /// One server-sent event.
 public struct SSEEvent: Equatable, Sendable {
     public var event: String?

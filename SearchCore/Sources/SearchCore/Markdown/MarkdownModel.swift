@@ -87,9 +87,83 @@ public enum AnswerMarkdown {
     }
 
     /// A turn's answer as shown in the thread: a finished answer drops markers whose sources never
-    /// arrived, then every valid `[n]` marker becomes a citation.
+    /// arrived, then every valid `[n]` marker becomes a citation (see `Citations.displayable` for a
+    /// streaming answer).
     public static func answer(_ answer: String, sourceCount: Int, streaming: Bool) -> [MarkdownBlock] {
-        let shown = Citations.displayable(answer, sourceCount: sourceCount, streaming: streaming)
-        return parse(Citations.linkify(shown, sourceCount: sourceCount), sourceCount: sourceCount)
+        parse(shown(answer, sourceCount: sourceCount, streaming: streaming), sourceCount: sourceCount)
+    }
+
+    static func shown(_ answer: String, sourceCount: Int, streaming: Bool) -> String {
+        Citations.linkify(Citations.displayable(answer, sourceCount: sourceCount, streaming: streaming), sourceCount: sourceCount)
+    }
+}
+
+/// `AnswerMarkdown.answer` for one turn, kept between renders. While the answer streams it only
+/// grows, so the blocks before the last point where parsing can restart on its own (an empty line
+/// followed by a new top-level block, outside any fence) are kept and each update parses only the
+/// text after it: a long answer costs the length of its last paragraph per update instead of its
+/// whole length. The result always equals `AnswerMarkdown.answer` on the same input. Not thread-safe.
+public final class AnswerBlocksCache {
+    /// Inputs of the kept blocks.
+    private var sourceCount = 0
+    private var streaming = false
+    /// The start of the answer whose blocks are final, and those blocks.
+    private var settled = ""
+    private var settledBlocks: [MarkdownBlock] = []
+    private var last: (answer: String, sourceCount: Int, streaming: Bool, blocks: [MarkdownBlock])?
+
+    public init() {}
+
+    public func blocks(_ answer: String, sourceCount: Int, streaming: Bool) -> [MarkdownBlock] {
+        if let last, last.sourceCount == sourceCount, last.streaming == streaming, last.answer == answer {
+            return last.blocks
+        }
+        let blocks = parse(answer, sourceCount: sourceCount, streaming: streaming)
+        last = (answer, sourceCount, streaming, blocks)
+        return blocks
+    }
+
+    private func parse(_ answer: String, sourceCount: Int, streaming: Bool) -> [MarkdownBlock] {
+        if sourceCount != self.sourceCount || streaming != self.streaming || !answer.utf8.starts(with: settled.utf8) {
+            self.sourceCount = sourceCount
+            self.streaming = streaming
+            settled = ""
+            settledBlocks = []
+        }
+        // A finished answer is parsed once, whole; "\r" line ends split lines differently in the two passes.
+        guard streaming, !answer.utf8.contains(UInt8(ascii: "\r")) else {
+            return AnswerMarkdown.answer(answer, sourceCount: sourceCount, streaming: streaming)
+        }
+        let tailStart = answer.utf8.index(answer.startIndex, offsetBy: settled.utf8.count)
+        let tail = String(answer[tailStart...])
+        let lines = Citations.independentLines(tail)
+        // Reference definitions apply to the whole text.
+        if lines.hasDefinitions {
+            settled = ""
+            settledBlocks = []
+            return AnswerMarkdown.answer(answer, sourceCount: sourceCount, streaming: streaming)
+        }
+        let shown = AnswerMarkdown.shown(tail, sourceCount: sourceCount, streaming: true)
+        let parsed = MarkdownParser(shown, sourceCount: sourceCount).parseTopLevel()
+        guard let split = parsed.starts.indices.last(where: { lines.starts[parsed.starts[$0]] != nil }), split > 0,
+              let offset = lines.starts[parsed.starts[split]],
+              Self.canSettle(tail, shown: shown, upTo: offset, sourceCount: sourceCount) else {
+            return settledBlocks + parsed.blocks
+        }
+        settled = String(answer[..<answer.utf8.index(tailStart, offsetBy: offset)])
+        settledBlocks += parsed.blocks[..<split]
+        return settledBlocks + parsed.blocks[split...]
+    }
+
+    /// Whether the text before `offset` (UTF-8) rewrites on its own exactly as it does in `shown`, the
+    /// rewritten `tail`, with every line still in place: a citation marker written across lines
+    /// (`[1,` … `2]`) both moves lines and rewrites differently when cut, so it never gets settled.
+    private static func canSettle(_ tail: String, shown: String, upTo offset: Int, sourceCount: Int) -> Bool {
+        let newline = UInt8(ascii: "\n")
+        guard tail.utf8.lazy.filter({ $0 == newline }).count == shown.utf8.lazy.filter({ $0 == newline }).count else {
+            return false
+        }
+        let segment = String(tail[..<tail.utf8.index(tail.startIndex, offsetBy: offset)])
+        return shown.utf8.starts(with: AnswerMarkdown.shown(segment, sourceCount: sourceCount, streaming: true).utf8)
     }
 }

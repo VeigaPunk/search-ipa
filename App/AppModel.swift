@@ -14,20 +14,23 @@ enum Tab: Hashable {
 }
 
 /// The UI's single observable entry point: mirrors the core repositories' state on the main actor
-/// and holds navigation. Screens read it with `@EnvironmentObject var app: AppModel`.
+/// and holds navigation. Screens read it with `@EnvironmentObject var app: AppModel`. The thread
+/// list lives apart, in `library`, so a streaming answer only re-renders the screens that show threads.
 @MainActor
 final class AppModel: ObservableObject {
     let container: AppContainer
+    let library = ThreadListModel()
 
     @Published private(set) var authState: AuthState = .loading
     @Published private(set) var deviceSignIn: DeviceSignIn?
     @Published private(set) var settings = AppSettings()
-    @Published private(set) var threads: [SearchThread] = []
     @Published var path: [Route] = []
     @Published var tab: Tab = .home
 
     private var observers: [Task<Void, Never>] = []
     private var started = false
+    /// Settings changes are written one at a time, in the order they were made.
+    private let settingsWrites = OrderedTaskQueue()
 
     init(container: AppContainer) {
         self.container = container
@@ -49,17 +52,16 @@ final class AppModel: ObservableObject {
         guard !started else { return }
         started = true
         let c = container
+        let library = self.library
         observers = [
             Task { [weak self] in for await v in c.auth.state.values() { self?.authState = v } },
             Task { [weak self] in for await v in c.auth.deviceSignIn.values() { self?.deviceSignIn = v } },
             Task { [weak self] in for await v in c.settings.settings.values() { self?.settings = v } },
-            Task { [weak self] in for await v in c.threads.threads.values() { self?.threads = v } },
+            Task { [weak library] in for await v in c.threads.threads.values() { library?.threads = v } },
         ]
         await c.threads.load()
         await c.auth.load()
     }
-
-    func thread(_ id: String) -> SearchThread? { threads.first { $0.id == id } }
 
     /// Starts a new thread and opens it. Returns the error message to show when it could not start.
     @discardableResult
@@ -85,6 +87,17 @@ final class AppModel: ObservableObject {
     }
 
     func updateSettings(_ transform: @escaping @Sendable (AppSettings) -> AppSettings) {
-        Task { await container.settings.update(transform) }
+        let settings = container.settings
+        settingsWrites.enqueue { await settings.update(transform) }
     }
+}
+
+/// Every thread, newest first, mirrored from `ThreadRepository` on the main actor. Published on each
+/// change of any thread (a streaming answer changes several times a second), so only the screens
+/// that list or show threads observe it.
+@MainActor
+final class ThreadListModel: ObservableObject {
+    @Published fileprivate(set) var threads: [SearchThread] = []
+
+    func thread(_ id: String) -> SearchThread? { threads.first { $0.id == id } }
 }
