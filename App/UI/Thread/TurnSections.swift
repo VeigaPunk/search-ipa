@@ -447,11 +447,11 @@ private struct ThreadTurnFooter: View {
             HStack(spacing: 0) {
                 buttons
                 Spacer(minLength: 12)
-                attribution
+                attribution(wraps: false)
             }
             VStack(alignment: .leading, spacing: 0) {
                 buttons
-                attribution.padding(.leading, 12)
+                attribution(wraps: true).padding(.leading, 12)
             }
         }
         .padding(.leading, threadPageMargin - 12)
@@ -484,16 +484,18 @@ private struct ThreadTurnFooter: View {
         .buttonStyle(ThreadQuietButtonStyle())
     }
 
-    private var attribution: some View {
-        HStack(spacing: 4) {
+    /// One line beside the buttons; under them it wraps, so a large text size never makes the
+    /// footer (and with it the whole page) wider than the screen.
+    private func attribution(wraps: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
             Image(systemName: turn.mode.symbolName)
                 .font(.system(size: 13))
             Text(ThreadNotes.answeredLabel(mode: turn.mode, provider: turn.provider, saved: saved))
                 .font(.caption)
-                .lineLimit(1)
+                .lineLimit(wraps ? nil : 1)
         }
         .foregroundStyle(Palette.textSubtle)
-        .fixedSize()
+        .fixedSize(horizontal: !wraps, vertical: true)
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ThreadNotes.answeredDescription(mode: turn.mode, provider: turn.provider, saved: saved))
