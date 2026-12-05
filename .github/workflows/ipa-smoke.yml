@@ -117,7 +117,9 @@ jobs:
           set -euo pipefail
           bash tools/ipa-to-simulator.sh "$OUT/$ASSET_FILE" "$WORK" "$SMOKE_BUNDLE_ID" 2>&1 | tee "$OUT/retarget.log"
           cp "$WORK/retarget.json" "$OUT/retarget.json"
-          echo "APP_PATH=$(tail -n 1 "$OUT/retarget.log")" >> "$GITHUB_ENV"
+          app=$(tail -n 1 "$OUT/retarget.log")
+          test -d "$app"
+          echo "APP_PATH=$app" >> "$GITHUB_ENV"
 
       - name: Boot simulator
         run: |

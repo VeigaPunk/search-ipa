@@ -119,4 +119,5 @@ json.dump({
 }, open(sys.argv[1], "w"), indent=2)
 PY
 cat "$work/retarget.json"
+echo
 echo "$app"
