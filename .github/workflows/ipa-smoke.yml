@@ -1,0 +1,252 @@
+name: ipa-smoke
+
+# Tries the IPA exactly as published on a GitHub Release in the iOS Simulator: download over its
+# public URL, check the sha256 against the release's asset digest, retarget the arm64 device binary
+# to the Simulator (tools/ipa-to-simulator.sh), install it under its own bundle id, launch it, and
+# drive the sign-in screen with UITests/ReleaseSmokeTests.swift. No test hooks, no fixture server,
+# no credentials. If the published binary cannot be made to run, the same smoke test runs on a
+# Release simulator build of the tag's commit, and every report says so.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to test (empty = the latest release)
+        required: false
+        default: ""
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipa-smoke-${{ github.event.release.tag_name || inputs.tag || 'latest' }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Released IPA in the iOS Simulator
+    # Apple Silicon image: the arm64 device binary only runs in an arm64 simulator.
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      ASSET_NAME: search.ipa
+      SMOKE_BUNDLE_ID: com.searchapk.app.releasesmoke
+      REQUESTED_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      OUT: ${{ github.workspace }}/build/out
+      DD: ${{ github.workspace }}/build/dd
+      WORK: ${{ github.workspace }}/build/ipa
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The smoke test and the script come from the default branch even for a release event (whose
+      # ref is the tag); the app under test is the release asset.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.ref }}
+          persist-credentials: false
+
+      - name: Resolve the release and its IPA asset
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT/screenshots"
+          tag=$REQUESTED_TAG
+          if [ -z "$tag" ]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$OUT/release.json"
+          python3 - "$OUT/release.json" <<'PY' >> "$GITHUB_ENV"
+          import json, os, sys
+          release = json.load(open(sys.argv[1]))
+          name = os.environ["ASSET_NAME"]
+          assets = [a for a in release["assets"] if a["name"] == name] or [a for a in release["assets"] if a["name"].endswith(".ipa")]
+          if not assets:
+              sys.exit(f"no {name} (or any .ipa) asset on release {release['tag_name']}")
+          asset = assets[0]
+          print(f"TAG={release['tag_name']}")
+          print(f"RELEASE_URL={release['html_url']}")
+          print(f"TAG_COMMITISH={release.get('target_commitish', '')}")
+          print(f"ASSET_FILE={asset['name']}")
+          print(f"ASSET_URL={asset['browser_download_url']}")
+          print(f"ASSET_SIZE={asset['size']}")
+          print(f"ASSET_DIGEST={(asset.get('digest') or '').removeprefix('sha256:')}")
+          PY
+          grep -E '^(TAG|RELEASE_URL|ASSET_)' "$GITHUB_ENV"
+
+      - name: Download the IPA over its public URL and check its digest
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$OUT/$ASSET_FILE" "$ASSET_URL"
+          size=$(stat -f %z "$OUT/$ASSET_FILE")
+          sha=$(shasum -a 256 "$OUT/$ASSET_FILE" | cut -d' ' -f1)
+          echo "downloaded: $ASSET_URL"
+          echo "size:       $size bytes (release says $ASSET_SIZE)"
+          echo "sha256:     $sha"
+          echo "digest:     ${ASSET_DIGEST:-<none published>}"
+          echo "ASSET_SHA256=$sha" >> "$GITHUB_ENV"
+          test "$size" = "$ASSET_SIZE" || { echo "::error::size mismatch"; exit 1; }
+          if [ -z "$ASSET_DIGEST" ]; then
+            echo "::error::the release publishes no digest for $ASSET_FILE"; exit 1
+          fi
+          test "$sha" = "$ASSET_DIGEST" || { echo "::error::sha256 $sha does not match the release digest $ASSET_DIGEST"; exit 1; }
+          echo "sha256 matches the release asset digest"
+
+      - name: Toolchain and UI test runner (Debug, simulator)
+        run: |
+          set -uo pipefail
+          sw_vers
+          uname -m
+          xcodebuild -version
+          command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          xcodegen generate
+          # Only the UI test runner is used; the Debug app it builds is installed under the original
+          # bundle id and never launched by the smoke test.
+          xcodebuild build-for-testing \
+            -project Search.xcodeproj -scheme Search -configuration Debug \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$DD" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            > "$OUT/runner-build.log" 2>&1 || status=$?
+          (grep -E "error:" "$OUT/runner-build.log" | sort -u | sed -n "1,200p") || true
+          grep -E "\*\* (TEST )?BUILD" "$OUT/runner-build.log" || true
+          exit "${status:-0}"
+
+      - name: Retarget the published binary to the Simulator
+        id: retarget
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          bash tools/ipa-to-simulator.sh "$OUT/$ASSET_FILE" "$WORK" "$SMOKE_BUNDLE_ID" 2>&1 | tee "$OUT/retarget.log"
+          cp "$WORK/retarget.json" "$OUT/retarget.json"
+          echo "APP_PATH=$(tail -n 1 "$OUT/retarget.log")" >> "$GITHUB_ENV"
+
+      - name: Boot simulator
+        run: |
+          set -euo pipefail
+          major=$(xcrun --sdk iphonesimulator --show-sdk-version | cut -d. -f1)
+          read -r udid sim_name sim_runtime < <(xcrun simctl list devices available -j | SDK_MAJOR="$major" python3 -c '
+          import json, os, sys
+          data = json.load(sys.stdin)["devices"]
+          major = os.environ["SDK_MAJOR"]
+          runtimes = sorted((r for r in data if "iOS-" + major + "-" in r), reverse=True) or sorted((r for r in data if "iOS" in r), reverse=True)
+          for runtime in runtimes:
+              phones = [d for d in data[runtime] if d["name"].startswith("iPhone") and d.get("isAvailable")]
+              named = [d for want in ("iPhone 16", "iPhone 17", "iPhone 15") for d in phones if d["name"] == want]
+              pick = named or phones
+              if pick:
+                  print(pick[0]["udid"], pick[0]["name"].replace(" ", "_"), runtime.rsplit(".", 1)[-1])
+                  break
+          ')
+          test -n "$udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          echo "SIM_NAME=${sim_name//_/ }" >> "$GITHUB_ENV"
+          echo "SIM_RUNTIME=$sim_runtime" >> "$GITHUB_ENV"
+          echo "simulator: ${sim_name//_/ } ($sim_runtime) $udid"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # The app's unified log for the whole run (both the simctl launch and the UI test launches).
+          nohup xcrun simctl spawn "$udid" log stream --level debug --style compact \
+            --predicate 'process == "Search" OR (process == "SpringBoard" AND eventMessage CONTAINS[c] "searchapk")' \
+            > "$OUT/app-console.log" 2>&1 &
+          echo $! > "$OUT/.log-stream.pid"
+          nohup xcrun simctl io "$udid" recordVideo --codec=h264 --force "$OUT/smoke-run.mp4" > "$OUT/record-video.log" 2>&1 &
+          echo $! > "$OUT/.record.pid"
+
+      - name: Install and launch the published binary
+        id: published
+        if: steps.retarget.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          xcrun simctl install "$SIM_UDID" "$APP_PATH"
+          bash tools/sim-launch-check.sh "$SIM_UDID" "$SMOKE_BUNDLE_ID" "$OUT" published
+          echo "BINARY_KIND=published" >> "$GITHUB_ENV"
+
+      - name: "Fallback: Release simulator build of the tag's commit (NOT the published binary)"
+        id: fallback
+        if: steps.retarget.outcome != 'success' || steps.published.outcome != 'success'
+        run: |
+          set -euo pipefail
+          echo "::warning title=Not the published binary::the published IPA could not be run in the Simulator; this run tests a Release build of $TAG's source (same source, not the published binary)"
+          git clone --quiet --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" release-src
+          git -C release-src checkout --quiet "refs/tags/$TAG" 2>/dev/null || git -C release-src checkout --quiet "$TAG"
+          echo "FALLBACK_COMMIT=$(git -C release-src rev-parse HEAD)" >> "$GITHUB_ENV"
+          (cd release-src && xcodegen generate)
+          set +e
+          xcodebuild build -project release-src/Search.xcodeproj -scheme Search -configuration Release \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$DD-fallback" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            > "$OUT/fallback-build.log" 2>&1
+          status=$?
+          set -e
+          grep -E "error:|\*\* BUILD" "$OUT/fallback-build.log" | sort -u | sed -n "1,100p" || true
+          test "$status" = 0
+          app="$DD-fallback/Build/Products/Release-iphonesimulator/Search.app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $SMOKE_BUNDLE_ID" "$app/Info.plist"
+          codesign --force --sign - --timestamp=none "$app"
+          xcrun simctl install "$SIM_UDID" "$app"
+          bash tools/sim-launch-check.sh "$SIM_UDID" "$SMOKE_BUNDLE_ID" "$OUT" fallback
+          echo "BINARY_KIND=fallback" >> "$GITHUB_ENV"
+
+      - name: Release smoke UI test
+        id: smoke
+        run: |
+          set -euo pipefail
+          TEST_RUNNER_SMOKE_BUNDLE_ID="$SMOKE_BUNDLE_ID" TEST_RUNNER_SCREENSHOT_DIR="$OUT/screenshots" \
+          xcodebuild test-without-building \
+            -project Search.xcodeproj -scheme Search -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath "$DD" -resultBundlePath "$OUT/smoke.xcresult" \
+            -only-testing:SearchUITests/ReleaseSmokeTests \
+            | tee "$OUT/smoke-test.log" | grep -E "Test Case|error|failed|passed|\*\* TEST" | tail -n 80
+
+      - name: Collect evidence and summary.json
+        if: always()
+        run: |
+          set -u
+          [ -f "$OUT/.record.pid" ] && kill -INT "$(cat "$OUT/.record.pid")" 2>/dev/null
+          [ -f "$OUT/.log-stream.pid" ] && kill "$(cat "$OUT/.log-stream.pid")" 2>/dev/null
+          sleep 3
+          if [ -d "$OUT/smoke.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$OUT/smoke.xcresult" --output-path "$OUT/attachments" || true
+            xcrun xcresulttool get test-results summary --path "$OUT/smoke.xcresult" > "$OUT/xcresult-summary.json" || true
+            xcrun xcresulttool get test-results tests --path "$OUT/smoke.xcresult" > "$OUT/xcresult-tests.json" || true
+          fi
+          mkdir -p "$OUT/crash-reports"
+          find ~/Library/Logs/DiagnosticReports -name 'Search*' -newer "$OUT/release.json" -exec cp {} "$OUT/crash-reports/" \; 2>/dev/null || true
+          ls -l "$OUT/screenshots" "$OUT/crash-reports" || true
+          SIM_NAME="${SIM_NAME:-}" SIM_RUNTIME="${SIM_RUNTIME:-}" BINARY_KIND="${BINARY_KIND:-none}" \
+          FALLBACK_COMMIT="${FALLBACK_COMMIT:-}" ASSET_SHA256="${ASSET_SHA256:-}" \
+          RETARGET_OUTCOME="${{ steps.retarget.outcome }}" PUBLISHED_OUTCOME="${{ steps.published.outcome }}" \
+          FALLBACK_OUTCOME="${{ steps.fallback.outcome }}" SMOKE_OUTCOME="${{ steps.smoke.outcome }}" \
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+          XCODE="$(xcodebuild -version | head -n 1)" \
+          python3 tools/ipa-smoke-summary.py "$OUT" > "$OUT/summary.json"
+          cat "$OUT/summary.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ipa-smoke-${{ env.TAG || 'unresolved' }}
+          path: |
+            build/out/screenshots
+            build/out/attachments
+            build/out/crash-reports
+            build/out/summary.json
+            build/out/retarget.json
+            build/out/*.log
+            build/out/*.mp4
+            build/out/xcresult-*.json
+          if-no-files-found: warn
+
+      - name: Gate
+        if: always()
+        run: |
+          set -u
+          kind="${BINARY_KIND:-none}"
+          echo "binary that ran: $kind"
+          if [ "$kind" = none ]; then echo "::error::the app did not launch in the Simulator"; exit 1; fi
+          if [ "${{ steps.smoke.outcome }}" != success ]; then echo "::error::a release smoke step failed"; exit 1; fi
+          if [ "$kind" = fallback ]; then
+            echo "::warning title=Not the published binary::smoke steps passed on a Release build of $TAG's source, not on the published IPA"
+          fi
