@@ -13,6 +13,15 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "0.1.1",
+          "buildVersion": "2",
+          "date": "2026-12-05",
+          "localizedDescription": "Polish pass and backend wiring fixes.",
+          "downloadURL": "https://github.com/VeigaPunk/search-ipa/releases/download/v0.1.1-proto/search.ipa",
+          "size": 2000169,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.1.0",
           "buildVersion": "1",
           "date": "2026-12-05",
