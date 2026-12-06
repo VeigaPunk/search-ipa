@@ -132,8 +132,8 @@ final class ReleaseSmokeTests: FixtureUITestCase {
         let exaText = web.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'exa'")).firstMatch
         let loaded = exaText.waitForExistence(timeout: 90)
         RunLoop.current.run(until: Date().addingTimeInterval(3))
-        let texts = web.staticTexts.allElementsBoundByIndex.prefix(20).map(\.label).filter { !$0.isEmpty }
-        let links = web.links.allElementsBoundByIndex.prefix(20).map(\.label).filter { !$0.isEmpty }
+        let texts = labels(in: web, of: .staticText)
+        let links = labels(in: web, of: .link)
         note("smoke-04b-exa-sign-in-page", """
             page texts: \(texts)
             page links: \(links)
@@ -182,6 +182,19 @@ final class ReleaseSmokeTests: FixtureUITestCase {
     }
 
     // MARK: Helpers
+
+    /// Up to 20 non-empty labels of `type` under `element`, read from one snapshot: a live web page
+    /// can drop elements between separate queries.
+    private func labels(in element: XCUIElement, of type: XCUIElement.ElementType) -> [String] {
+        guard let root = try? element.snapshot() else { return [] }
+        var found: [String] = []
+        var pending: [XCUIElementSnapshot] = [root]
+        while let node = pending.popLast(), found.count < 20 {
+            if node.elementType == type && !node.label.isEmpty { found.append(node.label) }
+            pending.append(contentsOf: node.children.reversed())
+        }
+        return found
+    }
 
     /// `id`'s accessibility label contains `text` (a button's label also carries its icon's name).
     private func assertLabel(_ id: String, contains text: String, file: StaticString = #filePath, line: UInt = #line) {
