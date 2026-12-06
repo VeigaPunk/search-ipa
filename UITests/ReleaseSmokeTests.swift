@@ -127,10 +127,11 @@ final class ReleaseSmokeTests: FixtureUITestCase {
 
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 40), "the web sign-in sheet should show a web page")
-        // Wait for the page to render something (any text or link) before picturing it.
-        let content = web.descendants(matching: .any).matching(NSPredicate(format: "label != ''")).firstMatch
-        _ = content.waitForExistence(timeout: 30)
-        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        // The page loads from the network (behind Cloudflare): wait for text naming Exa, not just any
+        // element, before picturing it.
+        let exaText = web.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'exa'")).firstMatch
+        let loaded = exaText.waitForExistence(timeout: 90)
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
         let texts = web.staticTexts.allElementsBoundByIndex.prefix(20).map(\.label).filter { !$0.isEmpty }
         let links = web.links.allElementsBoundByIndex.prefix(20).map(\.label).filter { !$0.isEmpty }
         note("smoke-04b-exa-sign-in-page", """
@@ -138,7 +139,7 @@ final class ReleaseSmokeTests: FixtureUITestCase {
             page links: \(links)
             """)
         snap("smoke-04b-exa-sign-in-page")
-        XCTAssertTrue(texts.contains { $0.localizedCaseInsensitiveContains("exa") }, "the sheet should show Exa's sign-in page")
+        XCTAssertTrue(loaded, "the sheet should show Exa's sign-in page within 90 s")
 
         cancelWebSheet()
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.webViews.firstMatch)
