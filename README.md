@@ -10,7 +10,7 @@ What is carried over from the Android release, what is adapted and what is defer
 in [docs/PARITY.md](docs/PARITY.md). What was and was not verified is in
 [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
-## Get the app
+## Get the app: [download search.ipa](https://github.com/VeigaPunk/search-ipa/releases/latest/download/search.ipa)
 
 > [!IMPORTANT]
 > **[Download search.ipa](https://github.com/VeigaPunk/search-ipa/releases/latest/download/search.ipa)**.
