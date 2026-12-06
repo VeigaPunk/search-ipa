@@ -133,19 +133,12 @@ final class ReleaseSmokeTests: FixtureUITestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4))
         let texts = web.staticTexts.allElementsBoundByIndex.prefix(20).map(\.label).filter { !$0.isEmpty }
         let links = web.links.allElementsBoundByIndex.prefix(20).map(\.label).filter { !$0.isEmpty }
-        // The sheet's address label (e.g. auth.exa.ai) belongs to the Safari view service, not the app.
-        let exaHost = NSPredicate(format: "label CONTAINS[c] 'exa.ai'")
-        let viewService = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        let inService = viewService.descendants(matching: .any).matching(exaHost).firstMatch
-        let host = inService.exists ? inService : app.descendants(matching: .any).matching(exaHost).firstMatch
         note("smoke-04b-exa-sign-in-page", """
-            address/label mentioning exa.ai: \(host.exists ? host.label : "(none)")
             page texts: \(texts)
             page links: \(links)
             """)
         snap("smoke-04b-exa-sign-in-page")
-        XCTAssertTrue(host.exists || texts.contains { $0.localizedCaseInsensitiveContains("exa") },
-                      "the sheet should show Exa's sign-in page")
+        XCTAssertTrue(texts.contains { $0.localizedCaseInsensitiveContains("exa") }, "the sheet should show Exa's sign-in page")
 
         cancelWebSheet()
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.webViews.firstMatch)

@@ -29,8 +29,8 @@ def test_cases(node, found):
 
 kind = env.get("BINARY_KIND", "none")
 if kind == "published":
-    binary = ("published IPA: the release asset itself, retargeted to the iOS Simulator (LC_BUILD_VERSION platform), "
-              "bundle id changed, ad-hoc re-signed")
+    binary = ("published IPA: the release asset's own code, retargeted to the iOS Simulator (LC_BUILD_VERSION platform), "
+              "bundle id changed, simulator entitlement sections added (application-identifier), ad-hoc re-signed")
 elif kind == "fallback":
     binary = (f"same source, not the published binary: Release simulator build of {env.get('TAG')} "
               f"(commit {env.get('FALLBACK_COMMIT')})")
