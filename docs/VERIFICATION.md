@@ -113,3 +113,59 @@ Run on Linux for this version, besides the unit tests above:
 
 Not run on Linux: everything in `App/` other than the transport (SwiftUI, Keychain,
 the release Info.plist step); the CI run of the version's commit covers those.
+
+## Released IPA in the Simulator (`ipa-smoke`)
+
+Workflow **ipa-smoke** (`.github/workflows/ipa-smoke.yml`) runs on every published release and
+on demand (`gh workflow run ipa-smoke.yml -f tag=<tag>`; empty tag = the latest release). Its
+artifact `ipa-smoke-<tag>` holds the screenshots, notes, a video of the run, the app's console log
+and `summary.json`.
+
+What it does to the published file:
+
+- Downloads the release's `search.ipa` over its public URL and fails unless its size and sha256
+  match the release's asset digest.
+- `tools/ipa-to-simulator.sh` retargets it on the `macos-15` (Apple Silicon) runner: the
+  executable's `LC_BUILD_VERSION` platform goes from iOS to iOS Simulator (`vtool`, same minimum
+  OS and SDK), `Info.plist` gets the bundle id `com.searchapk.app.releasesmoke` and the simulator
+  platform keys, the executable gets the `__TEXT,__entitlements` / `__ents_der` sections the
+  Simulator reads entitlements from (only `application-identifier`, as Xcode gives a team-less
+  simulator build; `tools/macho-sim-entitlements.py`), and the app is ad-hoc re-signed. No code
+  changes; `retarget.json` lists the hashes before and after.
+- `simctl install`, then `simctl launch` (fails if the process is gone after 8 s), then
+  `UITests/ReleaseSmokeTests.swift`, which drives that installed app by bundle id with no test
+  hooks and no fixture server:
+  1. cold launch to the sign-in screen (wordmark, the three provider tiles, account buttons, key
+     route);
+  2. the tiles switch the routes (Parallel: one account button; Brave Search: key route only);
+  3. the Brave key sheet takes typed text, and the fake key `not-a-real-key` goes to
+     `api.search.brave.com`, whose `SUBSCRIPTION_TOKEN_INVALID` answer shows under the field;
+  4. "Continue with Google" opens Exa's real sign-in page (`auth.exa.ai`) in the system web
+     sign-in sheet after the consent alert; Cancel returns to an idle sign-in screen without a
+     message (nobody signs in);
+  5. terminate and relaunch back to the sign-in screen, then landscape and back.
+- If the published binary cannot be retargeted, installed or launched, the job builds the
+  release tag's commit in Release for the Simulator and runs the same test; the log, a warning
+  and `summary.json` (`binary_ran: fallback`) then say "same source, not the published binary".
+
+What it does not prove:
+
+- Anything on a device: a sideloader's signature and provisioning, the Keychain under that
+  signature, device-only behaviour. The Simulator proves that the published code launches, draws
+  its sign-in screens and reaches the providers over the network on iOS.
+- Without the added entitlement sections the published executable cannot use the Keychain in the
+  Simulator (-34018, and the Exa button stops at "Couldn't save your sign-in on this device.");
+  the IPA ships without entitlements and relies on the sideloader to sign them in.
+- Home, threads, Discover, Library and Settings: they need a real key or account, and none is
+  used. Account sign-in stops at the provider's page; the Parallel device flow is not opened.
+- iPhone only (`UISupportedInterfaceOrientations` is portrait on iPhone, so the landscape step
+  checks that the app survives the rotation, not a landscape layout).
+
+Result for `v0.1.1-proto` (run 47588782716, iPhone 16, iOS 18.6 runtime, Xcode 16.4): the
+published `search.ipa` (sha256 `53b0d70d…1c456`, equal to the release digest) was retargeted,
+installed, launched (still running after 8 s) and passed all five steps. Brave answered the fake
+key with "Brave Search didn't accept that API key. Check it at api-dashboard.search.brave.com.";
+after the consent alert "“Search” Wants to Use “exa.ai” to Sign In" the sheet showed `auth.exa.ai`
+("Start building with Exa"); after Cancel the sign-in screen was idle with no message. The
+landscape screenshot shows the same portrait layout (the app is portrait-only on iPhone). An
+earlier run without the entitlement sections stopped at step 4 with the Keychain message above.
