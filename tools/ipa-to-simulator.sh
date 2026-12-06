@@ -10,7 +10,12 @@
 #   2. Info.plist: CFBundleIdentifier → <new-bundle-id> (so `xcodebuild test` installing the Debug app
 #      under the original id cannot overwrite it), CFBundleSupportedPlatforms → iPhoneSimulator,
 #      DTPlatformName/DTSDKName → the simulator ones;
-#   3. ad-hoc signature (`codesign --sign -`), nested code first, no entitlements (the IPA has none).
+#   3. the main executable gets the entitlement sections the Simulator reads instead of the signature
+#      (`__TEXT,__entitlements` / `__ents_der`, as Xcode links them into every simulator app), with
+#      just `application-identifier` = FAKETEAMID.<new-bundle-id>, Xcode's value for a team-less
+#      simulator build (tools/macho-sim-entitlements.py; code untouched). Without it the Keychain
+#      refuses the app with -34018. A sideloader signs the same entitlement into a device signature;
+#   4. ad-hoc signature (`codesign --sign -`), nested code first, no entitlements in the signature.
 #
 # Writes <work-dir>/Payload/<App>.app and <work-dir>/retarget.json (what was changed, hashes before
 # and after) and prints the app path as its last line.
@@ -87,6 +92,22 @@ pb "Delete :DTSDKName" 2>/dev/null || true
 pb "Add :DTSDKName string iphonesimulator$sim_sdk"
 plutil -lint "$plist"
 
+# Simulator entitlements of the main executable (see 3. above).
+app_identifier="FAKETEAMID.$new_id"
+cat > "$work/sim-entitlements.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>application-identifier</key>
+	<string>$app_identifier</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$work/sim-entitlements.plist"
+derq query -f xml -i "$work/sim-entitlements.plist" -o "$work/sim-entitlements.der" --raw
+python3 "$(dirname "$0")/macho-sim-entitlements.py" "$main" "$work/sim-entitlements.plist" "$work/sim-entitlements.der"
+
 # A sideloader drops the old signature and profile; so does this.
 rm -rf "$app/_CodeSignature" "$app/embedded.mobileprovision"
 # Nested bundles and loose dylibs first (deepest path first), then the app itself.
@@ -99,7 +120,7 @@ codesign -dvv "$app" 2>&1 | sed -n '1,8p'
 exe_sha_after=$(shasum -a 256 "$main" | cut -d' ' -f1)
 
 OLD_ID=$old_id NEW_ID=$new_id EXE=$executable SHA_BEFORE=$exe_sha_before SHA_AFTER=$exe_sha_after \
-OLD_PLATFORMS=$old_platforms OLD_DT=$old_dt_platform SIM_SDK=$sim_sdk RETARGETED="${retargeted[*]}" \
+OLD_PLATFORMS=$old_platforms OLD_DT=$old_dt_platform SIM_SDK=$sim_sdk RETARGETED="${retargeted[*]}" APP_IDENTIFIER=$app_identifier \
 python3 - "$work/retarget.json" <<'PY'
 import json, os, sys
 env = os.environ
@@ -115,7 +136,9 @@ json.dump({
     "retargeted_machos": [
         dict(zip(("path", "minos", "sdk"), item.split(":"))) for item in env["RETARGETED"].split()
     ],
-    "signature": "ad-hoc (codesign --sign -), no entitlements",
+    "simulator_entitlements": {"application-identifier": env["APP_IDENTIFIER"],
+                               "where": "__TEXT,__entitlements and __TEXT,__ents_der of the main executable"},
+    "signature": "ad-hoc (codesign --sign -), no entitlements in the signature",
 }, open(sys.argv[1], "w"), indent=2)
 PY
 cat "$work/retarget.json"
