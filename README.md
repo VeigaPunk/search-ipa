@@ -1,6 +1,6 @@
 # search-ipa
 
-Prototype iOS port of [search-apk](https://github.com/VeigaPunk/search-apk) 0.5.0 (launcher
+Prototype iOS port of [search-apk](https://github.com/VeigaPunk/search-apk) 0.7.0 (launcher
 label **Search**): ask Exa, Parallel and Brave Search questions and get cited answers
 from live web results, with your own account or API key. Native SwiftUI, iOS 16.0 or
 newer, shipped as an ad-hoc-signed `search.ipa` for sideloading (AltStore, SideStore,
@@ -32,6 +32,10 @@ Classic, SideStore, Sideloadly):
 AltStore Classic and SideStore can also install it from a source, without handling the
 file: Sources → **+** → paste
 `https://raw.githubusercontent.com/VeigaPunk/search-ipa/main/altstore-source.json`.
+
+To send text from another app, make a shortcut in Apple's Shortcuts app with the action
+**Ask Search** and turn on **Show in Share Sheet**. The text lands in the ask field and
+nothing is sent until you tap Send.
 
 The IPA is ad-hoc signed and carries no entitlements, no extensions and no provisioning
 profile, so the tool can sign it with any account; the tool may change the bundle

@@ -11,15 +11,18 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
     private let transport: HTTPTransport
     private let credentials: CredentialSource
     private let now: @Sendable () -> Date
+    private let languages: BraveLanguages
 
     private let lock = NSLock()
     /// API keys whose plan turned out not to include Answers.
     private var answersRefused: Set<String> = []
 
-    public init(transport: HTTPTransport, credentials: CredentialSource, now: @escaping @Sendable () -> Date) {
+    public init(transport: HTTPTransport, credentials: CredentialSource, now: @escaping @Sendable () -> Date,
+                deviceLanguage: @escaping @Sendable () -> String = { Locale.preferredLanguages.first ?? "en" }) {
         self.transport = transport
         self.credentials = credentials
         self.now = now
+        languages = BraveLanguages(deviceTag: deviceLanguage)
     }
 
     // MARK: SearchBackend
@@ -56,17 +59,28 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
 
     // MARK: Answers
 
+    /// Brave documents no list of values for `language`, so a code it rejects must not cost the
+    /// answer: a 422 for a request that carried the field is asked once more without it, and the
+    /// message's last line then names the language.
     private func answer(key: String, request: AskRequest, emit: @escaping @Sendable (AnswerEvent) -> Void) async throws {
+        do {
+            try await answer(key: key, request: request, language: BraveLanguages.answerLanguage(request), emit: emit)
+        } catch BraveSignal.languageRefusal {
+            try await answer(key: key, request: request, language: nil, emit: emit)
+        }
+    }
+
+    private func answer(key: String, request: AskRequest, language: String?, emit: @escaping @Sendable (AnswerEvent) -> Void) async throws {
         let httpRequest = HTTPRequest(
             method: "POST",
             url: Self.endpoint(Self.answersPath),
             headers: [Self.subscriptionHeader: key, "Accept": "text/event-stream", "Content-Type": "application/json"],
-            body: Self.answerBody(request).data()
+            body: Self.answerBody(request, language: language).data()
         )
         let response = try await transport.stream(httpRequest)
         guard response.isSuccess else {
             let text = try await response.collectText()
-            throw Self.chatFailure(BraveErrorInfo(body: text), status: response.status)
+            throw Self.chatFailure(BraveErrorInfo(body: text), status: response.status, languageSent: language != nil)
         }
         let state = BraveAnswerState()
         var decoder = SSEDecoder()
@@ -82,18 +96,21 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
         if !done, let event = decoder.finish() { try handlePayload(event.data, state: state, emit: emit) }
         for piece in state.parser.finish() { handle(piece, state: state, emit: emit) }
         if !state.blindspots.isEmpty {
-            let prefix = state.textSeen ? "\n\n## Knowledge gaps\n\n" : "## Knowledge gaps\n\n"
+            // A heading in the answer's language, or a bare rule: an English heading would sit inside every other answer.
+            let heading = languages.appText(request.language.code).map { "## " + $0.knowledgeGaps } ?? "---"
+            let prefix = (state.textSeen ? "\n\n" : "") + heading + "\n\n"
             emit(.textDelta(prefix + state.blindspots.joined(separator: "\n\n")))
         }
         if !state.textSeen { throw SearchError(.server, "Brave Search didn't return an answer. Try again.") }
     }
 
-    private static func answerBody(_ request: AskRequest) -> JSON {
+    private static func answerBody(_ request: AskRequest, language: String?) -> JSON {
         var body: [String: JSON] = [
             "model": .string(model),
             "stream": true,
             "messages": [["role": "user", "content": .string(answerMessage(request))]],
         ]
+        if let language { body["language"] = .string(language) }
         func cited(_ size: String) {
             body["enable_citations"] = true
             body["web_search_options"] = ["search_context_size": .string(size)]
@@ -107,8 +124,9 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
         return .object(body)
     }
 
-    /// Brave takes exactly one user message and no system message, so the focus preference and the
-    /// language rule follow the question. There is no separate related-question request.
+    /// Brave takes exactly one user message and no system message, so the focus preference follows the
+    /// question, and then one short line that names the language: the full rule is so much English
+    /// that it outweighs a short question. There is no separate related-question request.
     private static func answerMessage(_ request: AskRequest) -> String {
         let preference: String?
         switch request.focus {
@@ -118,7 +136,8 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
         case .social: preference = "Prefer discussions on Reddit, X, Hacker News and forums."
         case .code: preference = "Prefer official documentation, GitHub and Stack Overflow."
         }
-        return [composeQuery(request), preference, AnswerLanguage.rule].compactMap { $0 }.joined(separator: "\n\n")
+        return [LanguageDirective.lead(request), composeQuery(request), preference, LanguageDirective.reminder(request)]
+            .compactMap { $0 }.joined(separator: "\n\n")
     }
 
     private func handlePayload(_ payload: String, state: BraveAnswerState, emit: (AnswerEvent) -> Void) throws {
@@ -162,34 +181,45 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
 
     /// Web search used when the key's plan does not include Answers.
     private func searchFallback(key: String, request: AskRequest, emit: @escaping @Sendable (AnswerEvent) -> Void) async throws {
-        let url = Self.endpoint(Self.webSearchPath, query: [
+        var query = [
             ("q", Self.fallbackQuery(request)),
             ("count", String(Self.fallbackResults)),
             ("text_decorations", "false"),
             ("result_filter", "web"),
-        ])
+        ]
+        if let language = languages.searchLanguage(request.language.code) { query.append(("search_lang", language)) }
+        let url = Self.endpoint(Self.webSearchPath, query: query)
         let response = try await transport.send(Self.getRequest(url, key: key))
         guard response.isSuccess else { throw Self.httpFailure(response, planRefusalMessage: Self.fallbackPlanRefusalMessage) }
         let results = Self.parseWebSources(response.json)
         if !results.isEmpty { emit(.sources(results)) }
-        emit(.textDelta(Self.fallbackText(results, withNotice: !Self.noticeShown(request))))
+        // The app's own listing, not a model's answer: asking again would return it unchanged.
+        emit(.appText(Self.fallbackText(results, text: languages.appText(request.language.code), withNotice: !Self.noticeShown(request))))
     }
 
     /// Whether an earlier turn of the thread is a Brave digest, which carried the notice already. A
-    /// turn stored before turns recorded their provider counts too: only this backend writes the notice.
+    /// turn stored before turns recorded their provider counts too: only this backend writes the notice. It
+    /// comes in the answer's language, so every translation of it counts.
     private static func noticeShown(_ request: AskRequest) -> Bool {
         request.history.contains { turn in
-            (turn.provider == .brave || turn.provider == nil) &&
-                String(turn.answer.drop(while: \.isWhitespace)).hasPrefix(fallbackIntro)
+            guard turn.provider == .brave || turn.provider == nil else { return false }
+            let answer = turn.answer.drop(while: \.isWhitespace)
+            return BraveLanguages.introTexts.contains { answer.hasPrefix($0) }
         }
     }
 
     /// The digest: the notice that explains it unless the thread showed it already, then one line per result.
-    private static func fallbackText(_ results: [Source], withNotice: Bool) -> String {
+    /// `text` is nil for a language without a translation: the listing reads the same in any language and stands alone.
+    private static func fallbackText(_ results: [Source], text: BraveLanguages.AppText?, withNotice: Bool) -> String {
+        let intro: String?
         let body: String
         if results.isEmpty {
-            body = fallbackNoResults
+            // Without results the sentences are the whole answer, so they fall back to English.
+            let sentences = text ?? BraveLanguages.english
+            intro = sentences.fallbackIntro
+            body = sentences.fallbackNoResults
         } else {
+            intro = text?.fallbackIntro
             body = results.enumerated().map { index, source in
                 let number = index + 1
                 var title = plainDigestText(source.title)
@@ -199,7 +229,8 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
                 return line + " [\(number)]"
             }.joined(separator: "\n")
         }
-        return withNotice ? "\(fallbackIntro)\n\n\(body)" : body
+        guard withNotice, let intro else { return body }
+        return "\(intro)\n\n\(body)"
     }
 
     /// A result's title or snippet as digest text that Markdown reads as plain words, so the only
@@ -359,6 +390,8 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
         case invalidKey
         /// A plan refusal on the Answers endpoint, before any answer text.
         case planRefusal
+        /// A 422 on an Answers request that carried `language`.
+        case languageRefusal
     }
 
     private enum ErrorKind {
@@ -398,11 +431,13 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
     }
 
     /// Maps a non-2xx chat response; a plan refusal is signalled so `ask` can fall back to web search.
-    private static func chatFailure(_ error: BraveErrorInfo, status: Int) -> Error {
+    private static func chatFailure(_ error: BraveErrorInfo, status: Int, languageSent: Bool) -> Error {
         switch classify(error, httpStatus: status) {
         case .invalidKey: return BraveSignal.invalidKey
         case .planRefusal: return BraveSignal.planRefusal
-        case let .failure(failure): return failure
+        case let .failure(failure):
+            // Brave also answers 422 for a rejected key and can name a quota in the body: those are not about the field.
+            return languageSent && status == 422 && failure.kind == .unknown ? BraveSignal.languageRefusal : failure
         }
     }
 
@@ -551,9 +586,6 @@ public final class BraveBackend: SearchBackend, @unchecked Sendable {
     private static let serverMessage = "Brave Search had a server error. Try again in a moment."
     private static let unreadableMessage = "Brave Search sent a reply the app couldn't read. Try again."
     private static let unknownFailureMessage = "Something went wrong talking to Brave Search."
-    static let fallbackIntro =
-        "Your Brave Search API key's plan doesn't include Answers, so here are the top search results instead."
-    private static let fallbackNoResults = "Brave Search found no results for this question."
     private static let fallbackPlanRefusalMessage =
         "Your Brave Search API key's plan includes neither Answers nor web search. Use a key from a plan that includes them."
     private static let streamPlanRefusalMessage =

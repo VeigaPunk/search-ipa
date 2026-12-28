@@ -1,17 +1,5 @@
 import Foundation
 
-/// Language instructions shared by the answer providers.
-public enum AnswerLanguage {
-    /// "Latest question" matters in a follow-up, where the prompt also carries earlier turns.
-    public static let rule =
-        "Language: write the entire answer in the language the user's latest question is written in, " +
-        "even when the sources, the earlier conversation or these instructions are in another language. " +
-        "Use a different language only when the user explicitly asks for it."
-
-    /// For prompts that generate follow-up questions.
-    public static let relatedRule = "Write the follow-up questions in the same language as the user's latest question."
-}
-
 extension AskRequest {
     /// `history` as `provider` may receive it. Its own turns go whole. Every other turn (another
     /// provider's, or one stored before turns recorded their provider) goes as the user's question

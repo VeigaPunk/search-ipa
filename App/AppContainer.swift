@@ -46,16 +46,20 @@ final class AppContainer {
         self.auth = auth
         settings = SettingsRepositoryImpl(fileURL: directory.appendingPathComponent("settings.json"))
         threads = ThreadRepositoryImpl(fileURL: directory.appendingPathComponent("threads.json"), settings: settings, now: now)
-        backend = RoutingBackend(
+        let languageReader = LanguageReader(detector: SystemLanguageDetector())
+        backend = LanguageGuardBackend(backend: RoutingBackend(
             credentials: auth,
             exaApi: ExaApiBackend(transport: transport, credentials: auth, now: now),
             exaMcp: ExaMcpBackend(transport: transport, credentials: auth, now: now),
             parallel: ParallelBackend(transport: transport, credentials: auth, now: now),
             brave: BraveBackend(transport: transport, credentials: auth, now: now)
+        ), reader: languageReader)
+        let resolver = AnswerLanguageResolver(reader: languageReader) { Locale.preferredLanguages }
+        engine = ThreadEngineImpl(
+            threads: threads, backend: backend, now: now,
+            activeProvider: { [weak auth] in auth?.state.value.activeProvider },
+            answerLanguage: { query, history in resolver.resolve(query, history: history) }
         )
-        engine = ThreadEngineImpl(threads: threads, backend: backend, now: now) { [weak auth] in
-            auth?.state.value.activeProvider
-        }
         let web = WebSignInPresenter()
         if let fixtureRouting {
             presenter = FixtureSignInPresenter(routing: fixtureRouting, inner: web)

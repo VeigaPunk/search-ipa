@@ -14,6 +14,8 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
     private let backend: SearchBackend
     private let now: @Sendable () -> Date
     private let activeProvider: @Sendable () async -> Provider?
+    /// The language the answer to a question should be written in, given the thread's earlier turns.
+    private let answerLanguage: @Sendable (String, [Turn]) -> AnswerLanguage
     private let flushInterval: UInt64
     /// How often a running answer checks that its thread still exists.
     private let deletionCheckInterval: UInt64 = 100_000_000
@@ -36,16 +38,21 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
 
     public convenience init(threads: ThreadRepository, backend: SearchBackend,
                             now: @escaping @Sendable () -> Date,
-                            activeProvider: @escaping @Sendable () async -> Provider?) {
-        self.init(threads: threads, backend: backend, now: now, activeProvider: activeProvider, flushInterval: 0.08)
+                            activeProvider: @escaping @Sendable () async -> Provider?,
+                            answerLanguage: @escaping @Sendable (String, [Turn]) -> AnswerLanguage) {
+        self.init(threads: threads, backend: backend, now: now, activeProvider: activeProvider,
+                  answerLanguage: answerLanguage, flushInterval: 0.08)
     }
 
     init(threads: ThreadRepository, backend: SearchBackend, now: @escaping @Sendable () -> Date,
-         activeProvider: @escaping @Sendable () async -> Provider?, flushInterval: TimeInterval) {
+         activeProvider: @escaping @Sendable () async -> Provider?,
+         answerLanguage: @escaping @Sendable (String, [Turn]) -> AnswerLanguage = { _, _ in .english },
+         flushInterval: TimeInterval) {
         self.threads = threads
         self.backend = backend
         self.now = now
         self.activeProvider = activeProvider
+        self.answerLanguage = answerLanguage
         self.flushInterval = UInt64(flushInterval * 1_000_000_000)
     }
 
@@ -85,10 +92,11 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
         locked { jobs[threadId] }?.task.cancel()
     }
 
-    public func retry(threadId: String, turnId: String) async {
+    public func retry(threadId: String, turnId: String, provider picked: Provider?) async {
         await cancelAndJoin(threadId)
-        // A retry goes to the provider active now, which may not be the one that failed.
-        let provider = await activeProvider()
+        // Unless one was picked, a retry goes to the provider active now, which may not be the one that failed.
+        let active = await activeProvider()
+        let provider = picked ?? active
         let owner = UUID()
         let reset: (Turn, [Turn])? = await writeGate.run {
             guard var thread = find(threadId), let index = thread.turns.firstIndex(where: { $0.id == turnId }) else { return nil }
@@ -143,7 +151,8 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
 
     private func execute(threadId: String, turn: Turn, history: [Turn], owner: UUID) async {
         let buffer = TurnBuffer(turn)
-        let request = AskRequest(query: turn.query, history: history, mode: turn.mode, focus: turn.focus, provider: turn.provider)
+        let request = AskRequest(query: turn.query, history: history, mode: turn.mode, focus: turn.focus, provider: turn.provider,
+                                 language: answerLanguage(turn.query, history))
         let backend = self.backend
         let interval = flushInterval
         let deletionCheck = deletionCheckInterval
@@ -245,7 +254,7 @@ private final class TurnBuffer: @unchecked Sendable {
         switch event {
         case let .status(message): turn.statusMessage = message
         case let .sources(sources): turn.sources = sources
-        case let .textDelta(text): pending += text
+        case let .textDelta(text), let .appText(text): pending += text
         case let .related(questions): turn.related = questions
         }
         lock.unlock()

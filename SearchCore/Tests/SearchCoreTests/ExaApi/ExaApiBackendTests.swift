@@ -59,7 +59,7 @@ final class ExaApiBackendTests: XCTestCase {
             XCTAssertEqual(body.object?.keys.sorted(), ["model", "query", "stream", "systemPrompt"])
             let prompt = try XCTUnwrap(body["systemPrompt"]?.string)
             XCTAssertTrue(prompt.contains("Markdown"))
-            XCTAssertTrue(prompt.hasSuffix(AnswerLanguage.rule))
+            XCTAssertTrue(prompt.hasSuffix(englishRule))
             XCTAssertEqual(transport.requests.count, 2, "the follow-up-questions call follows")
         }
     }
@@ -78,7 +78,7 @@ final class ExaApiBackendTests: XCTestCase {
             let transport = FakeTransport(responses: [sse(dataLines(textChunk("ok"))), httpError(500)])
             _ = try await collect(backend(transport).ask(askRequest(focus: focus)))
             let prompt = transport.requests[0].jsonBody?["systemPrompt"]?.string
-            XCTAssertEqual(prompt, [base, preference, AnswerLanguage.rule].compactMap { $0 }.joined(separator: " "), "\(focus)")
+            XCTAssertEqual(prompt, ["Answer language: English (en), with the exceptions in the language rule at the end.", base, preference, englishRule].compactMap { $0 }.joined(separator: " "), "\(focus)")
         }
     }
 
@@ -248,9 +248,9 @@ final class ExaApiBackendTests: XCTestCase {
         _ = try await collect(backend(transport).ask(askRequest(history: history)))
 
         let query = try XCTUnwrap(transport.requests[0].jsonBody?["query"]?.string)
-        XCTAssertEqual(query, "Earlier in this conversation:\n\nQ: question two\nA: answer two\n\n"
+        XCTAssertEqual(query, "What is Exa?\n\nEarlier in this conversation, for context (oldest first):\n\nQ: question two\nA: answer two\n\n"
             + "Q: question three\nA: " + String(repeating: "a", count: 500) + "…\n\n"
-            + "Q: question four\nA: answer four\n\nFollow-up question: What is Exa?")
+            + "Q: question four\nA: answer four")
     }
 
     func testHistoryDropsOldestTurnsThatDoNotFitTheQueryBudget() async throws {
@@ -259,7 +259,7 @@ final class ExaApiBackendTests: XCTestCase {
         let transport = FakeTransport(responses: [sse(dataLines(textChunk("ok"))), httpError(500)])
         _ = try await collect(backend(transport).ask(askRequest(history: history)))
         let query = try XCTUnwrap(transport.requests[0].jsonBody?["query"]?.string)
-        XCTAssertEqual(query, "Earlier in this conversation:\n\nQ: \(long)\n\nQ: last\n\nFollow-up question: What is Exa?")
+        XCTAssertEqual(query, "What is Exa?\n\nEarlier in this conversation, for context (oldest first):\n\nQ: \(long)\n\nQ: last")
         XCTAssertLessThanOrEqual(query.count, 4000)
     }
 
@@ -272,8 +272,8 @@ final class ExaApiBackendTests: XCTestCase {
         _ = try await collect(backend(transport).ask(askRequest(history: history)))
 
         XCTAssertEqual(transport.requests[0].jsonBody?["query"]?.string,
-                       "Earlier in this conversation:\n\nQ: brave question\n\nQ: old question\n\nQ: exa question\nA: exa answer\n\n"
-                           + "Follow-up question: What is Exa?")
+                       "What is Exa?\n\nEarlier in this conversation, for context (oldest first):\n\n"
+                           + "Q: brave question\n\nQ: old question\n\nQ: exa question\nA: exa answer")
     }
 
     func testRelatedQuestionsComeFromASecondAnswerCall() async throws {
@@ -293,15 +293,22 @@ final class ExaApiBackendTests: XCTestCase {
         XCTAssertEqual(related.header("x-api-key"), "test-key")
         XCTAssertEqual(related.header("Accept"), "application/json")
         let expected: JSON = [
-            "query": .string("Suggest 3 short follow-up questions for the question below. \(AnswerLanguage.relatedRule)\n\nQuestion: What is Exa?"),
+            "query": "What is Exa?\n\nEarlier in this conversation, for context (oldest first):\n\nQ: earlier",
+            "systemPrompt": .string("Do not answer the query. Suggest three short follow-up questions the user is likely to ask next. "
+                + "The query opens with the user's latest question; any earlier conversation after it is context only. " + englishRelatedRule),
             "model": "exa-fast",
             "outputSchema": [
                 "type": "object",
-                "properties": ["questions": ["type": "array", "items": ["type": "string"]]],
+                "description": "Follow-up questions to the query, not an answer to it.",
+                "properties": ["questions": [
+                    "type": "array",
+                    "description": "Three short follow-up questions the user is likely to ask next, each written in English (en).",
+                    "items": ["type": "string", "description": "One follow-up question, written in English (en)."],
+                ]],
                 "required": ["questions"],
             ],
         ]
-        XCTAssertEqual(related.jsonBody, expected, "no stream flag; the plain question, not the follow-up composition")
+        XCTAssertEqual(related.jsonBody, expected, "no stream flag; earlier questions but no earlier answer")
     }
 
     func testRelatedFailureOrEmptyListDoesNotFailTheAnswer() async throws {

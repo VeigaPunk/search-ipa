@@ -243,6 +243,31 @@ public struct SearchThread: Codable, Equatable, Sendable, Hashable, Identifiable
     }
 }
 
+/// The language an answer should be written in. The app works it out on the device before a backend
+/// is called, so a provider is told the language by name instead of having to infer it.
+public struct AnswerLanguage: Equatable, Sendable {
+    /// Primary language subtag, e.g. "pt".
+    public var code: String
+    /// True when the latest question is clearly written in `code`. False when the question is too
+    /// short or ambiguous to tell and `code` comes from an earlier question or the device language.
+    public var fromQuestion: Bool
+    /// Languages an answer may arrive in without being asked for again; always includes `code`.
+    public var accepted: Set<String>
+    /// The latest question names a language, so the user may be asking for an answer or a
+    /// translation in it: the language of what comes back is not checked.
+    public var namesLanguage: Bool
+
+    public init(code: String, fromQuestion: Bool, accepted: Set<String>, namesLanguage: Bool) {
+        self.code = code
+        self.fromQuestion = fromQuestion
+        self.accepted = accepted
+        self.namesLanguage = namesLanguage
+    }
+
+    /// A question clearly written in English.
+    public static let english = AnswerLanguage(code: "en", fromQuestion: true, accepted: ["en"], namesLanguage: false)
+}
+
 public struct AskRequest: Equatable, Sendable {
     public var query: String
     /// Earlier turns of the same thread, oldest first; empty for a new thread. A backend sends only
@@ -252,13 +277,19 @@ public struct AskRequest: Equatable, Sendable {
     public var focus: Focus
     /// The provider the question goes to, fixed when its turn was created. Nil when none was signed in.
     public var provider: Provider?
+    public var language: AnswerLanguage
+    /// Second attempt after an answer in the wrong language was discarded: backends state the
+    /// language rule first as well as last.
+    public var languageRetry = false
 
-    public init(query: String, history: [Turn] = [], mode: SearchMode = .search, focus: Focus = .web, provider: Provider?) {
+    public init(query: String, history: [Turn] = [], mode: SearchMode = .search, focus: Focus = .web, provider: Provider?,
+                language: AnswerLanguage = .english) {
         self.query = query
         self.history = history
         self.mode = mode
         self.focus = focus
         self.provider = provider
+        self.language = language
     }
 }
 
@@ -269,6 +300,9 @@ public enum AnswerEvent: Equatable, Sendable {
     case sources([Source])
     /// Markdown to append to the answer.
     case textDelta(String)
+    /// Markdown to append that the app composed itself (not the provider's model). Asking again
+    /// would not change it, so its language is never checked.
+    case appText(String)
     /// Suggested follow-up questions (0 to 5).
     case related([String])
 }

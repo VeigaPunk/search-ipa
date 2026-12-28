@@ -2,7 +2,7 @@ import SearchCore
 import SwiftUI
 
 /// Library (Android ui/library/LibraryScreen.kt + LibraryViewModel.kt): threads grouped by recency,
-/// a title/question filter, and delete with Undo (swipe or the row's menu).
+/// a filter over titles, questions and answers, and delete with Undo (swipe or the row's menu).
 struct LibraryScreen: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var library: ThreadListModel
@@ -96,7 +96,7 @@ struct LibraryScreen: View {
             LibraryEmptyNotice(
                 symbol: "magnifyingglass",
                 title: "No matches for “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”",
-                message: "Try another word from a thread's title or question."
+                message: "Try another word from a thread's title, question or answer."
             )
         } else {
             List {
@@ -111,9 +111,11 @@ struct LibraryScreen: View {
                         .listRowBackground(Palette.background)
                         .listRowSeparator(.hidden)
                         .accessibilityAddTraits(.isHeader)
-                    ForEach(section.threads) { thread in
+                    ForEach(section.rows) { row in
+                        let thread = row.thread
                         LibraryRow(
                             thread: thread,
+                            excerpt: row.excerpt,
                             now: now,
                             saved: LibraryFilter.isSaved(thread, settings: app.settings),
                             onOpen: { app.path.append(.thread(thread.id)) },
@@ -122,7 +124,7 @@ struct LibraryScreen: View {
                         )
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Palette.background)
-                        .listRowSeparator(thread.id == section.threads.last?.id ? .hidden : .visible)
+                        .listRowSeparator(thread.id == section.rows.last?.id ? .hidden : .visible)
                         .listRowSeparatorTint(Palette.border)
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 20 }
                         .alignmentGuide(.listRowSeparatorTrailing) { dimensions in dimensions.width - 20 }
@@ -173,23 +175,38 @@ struct LibraryScreen: View {
 
 /// Threads of one recency group, newest first.
 private struct LibrarySection: Identifiable {
+    struct Row: Identifiable {
+        let thread: SearchThread
+        /// Where the search found its text when only an answer has it.
+        let excerpt: String?
+        var id: String { thread.id }
+    }
+
     let group: RecencyGroup
-    let threads: [SearchThread]
+    let rows: [Row]
 
     var id: Int { group.rawValue }
 
     static func build(_ threads: [SearchThread], query: String, now: Date) -> [LibrarySection] {
         let nowMillis = epochMillis(now)
-        let matching = threads
-            .filter { LibraryFilter.matches($0, query: query) }
+        let matching: [Row] = threads
             .sorted { $0.updatedAt > $1.updatedAt }
-        let grouped = Dictionary(grouping: matching) { RecencyGroup(epochMillis: $0.updatedAt, nowMillis: nowMillis) }
-        return grouped.keys.sorted().map { LibrarySection(group: $0, threads: grouped[$0] ?? []) }
+            .compactMap { thread in
+                switch LibraryFilter.match(thread, query: query) {
+                case nil: return nil
+                case .row: return Row(thread: thread, excerpt: nil)
+                case let .answer(excerpt): return Row(thread: thread, excerpt: excerpt)
+                }
+            }
+        let grouped = Dictionary(grouping: matching) { RecencyGroup(epochMillis: $0.thread.updatedAt, nowMillis: nowMillis) }
+        return grouped.keys.sorted().map { LibrarySection(group: $0, rows: grouped[$0] ?? []) }
     }
 }
 
 private struct LibraryRow: View {
     let thread: SearchThread
+    /// Shown instead of the usual preview when a search found its text in an answer.
+    let excerpt: String?
     let now: Date
     let saved: Bool
     let onOpen: () -> Void
@@ -197,7 +214,7 @@ private struct LibraryRow: View {
     let onDelete: () -> Void
 
     var body: some View {
-        let preview = LibraryFilter.preview(thread)
+        let preview = excerpt ?? LibraryFilter.preview(thread)
         let sourceCount = LibraryFilter.sourceCount(thread)
         let provider = thread.turns.last { !$0.answer.isEmpty }?.provider ?? thread.turns.last?.provider
         VStack(alignment: .leading, spacing: 0) {

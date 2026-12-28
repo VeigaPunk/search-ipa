@@ -60,8 +60,7 @@ public final class ParallelBackend: SearchBackend, @unchecked Sendable {
             if related.task == nil, response.status == 200 {
                 // Starts once the answer stream is accepted so the low-effort call runs alongside the
                 // research instead of after it.
-                let query = request.query
-                related.start(Task { try await self.fetchRelatedQuestions(query) })
+                related.start(Task { try await self.fetchRelatedQuestions(request) })
             }
             let state = AnswerState()
             for try await event in response.lines.sseEvents() {
@@ -90,11 +89,14 @@ public final class ParallelBackend: SearchBackend, @unchecked Sendable {
         }
     }
 
-    private func fetchRelatedQuestions(_ query: String) async throws -> [String] {
+    private func fetchRelatedQuestions(_ request: AskRequest) async throws -> [String] {
+        let language = LanguageDirective.language(request)
         let body: JSON = [
             "model": .string(Self.model),
             "reasoning": ["effort": "low"],
-            "input": .string("Suggest 3 short follow-up questions a curious reader might ask next. \(AnswerLanguage.relatedRule) Question: \(query)"),
+            // The question travels alone: English scaffolding in the same message outweighs a short question's language.
+            "instructions": .string(Self.relatedInstructions + " " + LanguageDirective.related(request)),
+            "input": .string(request.query),
             "text": [
                 "format": [
                     "type": "json_schema",
@@ -104,7 +106,11 @@ public final class ParallelBackend: SearchBackend, @unchecked Sendable {
                         "properties": [
                             "questions": [
                                 "type": "array",
-                                "items": ["type": "string"],
+                                "description": .string("3 short follow-up questions, each written in \(language)."),
+                                "items": [
+                                    "type": "string",
+                                    "description": .string("One follow-up question written in \(language)."),
+                                ],
                             ],
                         ],
                         "required": ["questions"],
@@ -169,7 +175,7 @@ public final class ParallelBackend: SearchBackend, @unchecked Sendable {
     // MARK: Request bodies
 
     private func answerBody(_ request: AskRequest) -> Data {
-        let instructionText = Self.instructions(request.mode, request.focus)
+        let instructionText = Self.instructions(request)
         var body: [String: JSON] = [
             "model": .string(Self.model),
             "input": input(for: request, instructions: instructionText),
@@ -188,8 +194,10 @@ public final class ParallelBackend: SearchBackend, @unchecked Sendable {
         return JSON.object(body).data()
     }
 
+    /// The Responses API has no language field, so the final user message ends with the language,
+    /// after any replayed answers that may be in another one.
     private func input(for request: AskRequest, instructions: String) -> JSON {
-        let query = String(request.query.prefix(Self.maxQueryLength))
+        let query = String(request.query.prefix(Self.maxQueryLength)) + "\n\n" + LanguageDirective.reminder(request)
         if request.history.isEmpty { return .string(query) }
 
         var turns: [[(role: String, content: String)]] = request.history(for: .parallel)
@@ -215,11 +223,15 @@ public final class ParallelBackend: SearchBackend, @unchecked Sendable {
         return trimmed.count > maxHistoryAnswer ? String(trimmed.prefix(maxHistoryAnswer)) + "…" : trimmed
     }
 
-    static func instructions(_ mode: SearchMode, _ focus: Focus) -> String {
-        var text = baseInstructions
-        if mode == .research { text += " " + researchInstructions }
-        if let hint = focusHint(focus) { text += " " + hint }
-        return text + " " + AnswerLanguage.rule
+    static func instructions(_ request: AskRequest) -> String {
+        // Parallel prepends the instructions to the request, so the language is named before the
+        // English scaffolding and again after it.
+        var text = LanguageDirective.lead(request)
+            ?? "Write the entire answer in \(LanguageDirective.language(request)) unless the user's latest question explicitly asks for another language."
+        text += " " + baseInstructions
+        if request.mode == .research { text += " " + researchInstructions }
+        if let hint = focusHint(request.focus) { text += " " + hint }
+        return text + " " + LanguageDirective.answer(request)
     }
 
     private static func focusHint(_ focus: Focus) -> String? {
@@ -712,6 +724,8 @@ public final class ParallelBackend: SearchBackend, @unchecked Sendable {
         "Answer in clear Markdown. Lead with the direct answer, then add brief supporting detail. " +
         "Use short paragraphs; use headings and lists only when they make the answer easier to scan. " +
         "Do not write citation markers or a list of sources; citations are attached separately."
+    static let relatedInstructions =
+        "Suggest 3 short follow-up questions a curious reader might ask next about the user's question. Do not answer the question."
     static let researchInstructions =
         "Write an in-depth report: open with a short summary, then cover the topic in sections with " +
         "headings, compare viewpoints and note open questions."

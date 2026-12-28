@@ -32,8 +32,8 @@ public final class ExaApiBackend: SearchBackend, Sendable {
         answerStream { [self] emit in
             emit(.status(Self.statusSearching))
             do {
-                try await streamAnswer(query: composeQuery(request), request: request, emit: emit)
-                try await emitRelatedQuestions(originalQuery: request.query, emit: emit)
+                try await streamAnswer(query: composeQuery(request, answerCharacters: Self.maxHistoryAnswer), request: request, emit: emit)
+                try await emitRelatedQuestions(request, emit: emit)
             } catch {
                 try Task.checkCancellation()
                 // Failing after the emitted events lets the consumer keep the text already sent.
@@ -85,7 +85,7 @@ public final class ExaApiBackend: SearchBackend, Sendable {
             "query": .string(query),
             "stream": true,
             "model": .string(Self.model(for: request.mode)),
-            "systemPrompt": .string(Self.systemPrompt(request.focus)),
+            "systemPrompt": .string(Self.systemPrompt(request)),
         ]
         var textSeen = false
         try await withApiKey { key -> Void? in
@@ -138,11 +138,11 @@ public final class ExaApiBackend: SearchBackend, Sendable {
         return seenText
     }
 
-    private func emitRelatedQuestions(originalQuery: String,
+    private func emitRelatedQuestions(_ request: AskRequest,
                                       emit: @escaping @Sendable (AnswerEvent) -> Void) async throws {
         let questions: [String]
         do {
-            questions = try await withTimeout(relatedTimeout) { try await self.fetchRelatedQuestions(originalQuery) } ?? []
+            questions = try await withTimeout(relatedTimeout) { try await self.fetchRelatedQuestions(request) } ?? []
         } catch let failure as CredentialFailure {
             // A stale session must stop the turn even if it was noticed during the optional call.
             throw failure
@@ -158,17 +158,20 @@ public final class ExaApiBackend: SearchBackend, Sendable {
         if !limited.isEmpty { emit(.related(Array(limited))) }
     }
 
-    private func fetchRelatedQuestions(_ originalQuery: String) async throws -> [String] {
+    private func fetchRelatedQuestions(_ request: AskRequest) async throws -> [String] {
+        let language = LanguageDirective.language(request)
         let body: JSON = [
-            "query": .string("Suggest 3 short follow-up questions for the question below. \(AnswerLanguage.relatedRule)\n\n"
-                + "Question: \(originalQuery)"),
+            "query": .string(composeQuery(request, answerCharacters: 0)),
+            "systemPrompt": .string(Self.relatedSystemPrompt(request)),
             "model": "exa-fast",
             "outputSchema": [
                 "type": "object",
+                "description": "Follow-up questions to the query, not an answer to it.",
                 "properties": [
                     "questions": [
                         "type": "array",
-                        "items": ["type": "string"],
+                        "description": .string("Three short follow-up questions the user is likely to ask next, each written in \(language)."),
+                        "items": ["type": "string", "description": .string("One follow-up question, written in \(language).")],
                     ],
                 ],
                 "required": ["questions"],
@@ -332,37 +335,43 @@ public final class ExaApiBackend: SearchBackend, Sendable {
 
     // MARK: Prompts
 
-    private func composeQuery(_ request: AskRequest) -> String {
-        let max = Self.maxQueryLength
-        if request.history.isEmpty { return String(request.query.prefix(max)) }
-        let suffix = "\n\nFollow-up question: \(request.query)"
-        if suffix.count >= max { return String(request.query.prefix(max)) }
+    private static let contextHeader = "\n\nEarlier in this conversation, for context (oldest first):"
 
-        let header = "Earlier in this conversation:"
-        let budget = max - suffix.count
+    /// `query` is Exa's retrieval query as well as the question, and its sources come back in the
+    /// language of the query's words. A follow-up therefore opens with the latest question and
+    /// replays at most three earlier turns after it, and no instruction is added: those go in
+    /// `systemPrompt`. `answerCharacters` is how much of each earlier answer is replayed; 0 replays
+    /// the questions alone.
+    private func composeQuery(_ request: AskRequest, answerCharacters: Int) -> String {
+        let question = String(request.query.prefix(Self.maxQueryLength))
+        if request.history.isEmpty { return question }
+
+        var budget = Self.maxQueryLength - question.count - Self.contextHeader.count
         var sections: [String] = []
-        var used = header.count
         for turn in request.history(for: .exa).suffix(3).reversed() {
             var section = "Q: " + turn.query.trimmingCharacters(in: .whitespacesAndNewlines)
             let answer = turn.answer.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !answer.isEmpty {
-                section += "\nA: " + answer.prefix(Self.maxHistoryAnswer)
-                if answer.count > Self.maxHistoryAnswer { section += "…" }
+            if answerCharacters > 0, !answer.isEmpty {
+                section += "\nA: " + answer.prefix(answerCharacters)
+                if answer.count > answerCharacters { section += "…" }
             }
             let cost = section.count + 2
-            if used + cost > budget { break }
+            if cost > budget { break }
             sections.insert(section, at: 0)
-            used += cost
+            budget -= cost
         }
-        if sections.isEmpty { return String(request.query.prefix(max)) }
-        return header + sections.map { "\n\n" + $0 }.joined() + suffix
+        if sections.isEmpty { return question }
+        return question + Self.contextHeader + sections.map { "\n\n" + $0 }.joined()
     }
 
-    static func systemPrompt(_ focus: Focus) -> String {
+    static func systemPrompt(_ request: AskRequest) -> String {
+        // Exa adds this prompt to instructions of its own, so the language is named first as well as last.
+        let opening = LanguageDirective.lead(request)
+            ?? "Answer language: \(LanguageDirective.language(request)), with the exceptions in the language rule at the end."
         let base = "Answer in clear Markdown. Lead with the direct answer, then add brief supporting detail. "
             + "Use short paragraphs; use headings and lists only when they make the answer easier to scan."
         let preference: String?
-        switch focus {
+        switch request.focus {
         case .web: preference = nil
         case .academic: preference = "Prefer peer-reviewed papers and scholarly sources."
         case .news: preference = "Prefer recent reporting from established news outlets."
@@ -370,7 +379,23 @@ public final class ExaApiBackend: SearchBackend, Sendable {
         case .code: preference = "Prefer official documentation, GitHub and Stack Overflow."
         }
         // The language rule goes last so it outweighs the English instructions above.
-        return [base, preference, AnswerLanguage.rule].compactMap { $0 }.joined(separator: " ")
+        return [opening, base, queryLayout(request), preference, LanguageDirective.answer(request)]
+            .compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// The task and its language stay out of `query`, which Exa also searches with.
+    static func relatedSystemPrompt(_ request: AskRequest) -> String {
+        [
+            "Do not answer the query. Suggest three short follow-up questions the user is likely to ask next.",
+            queryLayout(request),
+            LanguageDirective.related(request),
+        ].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// Tells Exa which part of a follow-up's `query` is the question, since the query itself carries no instruction.
+    private static func queryLayout(_ request: AskRequest) -> String? {
+        request.history.isEmpty
+            ? nil : "The query opens with the user's latest question; any earlier conversation after it is context only."
     }
 
     static func model(for mode: SearchMode) -> String {

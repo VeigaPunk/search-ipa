@@ -15,19 +15,21 @@ enum McpRequests {
 
     // MARK: web_search_exa
 
-    /// Early sources for `request`. A follow-up also carries the previous question so pronouns
-    /// ("how old is he?") still find the right pages; the objective explains the conversation and
-    /// the `Focus` source preference when the server's schema takes one.
+    /// Early sources for `request`. The pages come back in the language of the words in `query`, so a
+    /// follow-up sends its latest question alone and leaves the earlier questions to the objective,
+    /// which is enough for pronouns ("how old is he?") to find the right pages. A server whose schema
+    /// takes no objective gets the previous question in the query instead.
     static func webSearch(_ request: AskRequest, search: McpTool?) -> JSON {
         let question = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
         var args: [String: JSON] = [:]
-        if let previous = earlierQuestions(request.history).last {
+        let withObjective = search?.accepts("objective") == true
+        if !withObjective, let previous = earlierQuestions(request.history).last {
             args["query"] = .string("\(previous.prefix(200)) \(question)")
         } else {
             args["query"] = .string(question)
         }
         args["numResults"] = .number(Double(numResults(request.mode)))
-        if search?.accepts("objective") == true { args["objective"] = .string(objective(request)) }
+        if withObjective { args["objective"] = .string(objective(request)) }
         return .object(args)
     }
 
@@ -40,16 +42,22 @@ enum McpRequests {
         }
     }
 
+    /// The conversation, the `Focus` source preference and the page language. Only the question has
+    /// no length bound, so it is the part that gives way to `maxObjective`.
     private static func objective(_ request: AskRequest) -> String {
-        var out = "Find pages that directly answer: \"\(request.query.trimmingCharacters(in: .whitespacesAndNewlines))\""
+        var rest = ""
         let earlier = earlierQuestions(request.history)
         if !earlier.isEmpty {
-            out += ". It is a follow-up in a conversation that earlier asked: "
-            out += earlier.map { "\"\($0.prefix(200))\"" }.joined(separator: "; ")
+            rest += ". It is a follow-up in a conversation that earlier asked: "
+            rest += earlier.map { "\"\($0.prefix(200))\"" }.joined(separator: "; ")
         }
-        out += ". Rank specific, authoritative pages first; skip thin, off-topic or duplicate pages."
-        if let preference = sourcePreference(request.focus) { out += " " + preference }
-        return String(out.prefix(maxObjective))
+        rest += ". Rank specific, authoritative pages first; skip thin, off-topic or duplicate pages."
+        if let preference = sourcePreference(request.focus) { rest += " " + preference }
+        // English questions already get English pages only, so their objective says nothing about language.
+        if request.language.code != "en" { rest += " Prefer pages written in \(LanguageDirective.language(request))." }
+        let opening = "Find pages that directly answer: \""
+        let question = request.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return opening + question.prefix(max(0, maxObjective - opening.count - 1 - rest.count)) + "\"" + rest
     }
 
     private static func earlierQuestions(_ history: [Turn]) -> [String] {
@@ -58,17 +66,19 @@ enum McpRequests {
 
     // MARK: agent_run
 
-    /// A new Agent run that writes the answer, its sources and three follow-up questions. A server
-    /// without `systemPrompt` still gets the language rules in its query.
+    /// A new Agent run that writes the answer, its sources and three follow-up questions. For a
+    /// server without `systemPrompt` the query is the whole prompt: the language rules open it (after
+    /// the lead on a second attempt) and the reminder of `agentQuery` closes it.
     static func agentRun(_ request: AskRequest, agent: McpTool) -> JSON {
         var args: [String: JSON] = [:]
         if agent.accepts("systemPrompt") {
             args["query"] = .string(agentQuery(request))
-            args["systemPrompt"] = .string(systemPrompt(request.mode, request.focus))
+            args["systemPrompt"] = .string(systemPrompt(request))
         } else {
-            args["query"] = .string(agentQuery(request) + "\n\n" + AnswerLanguage.rule + " " + AnswerLanguage.relatedRule)
+            let rules = LanguageDirective.answer(request) + " " + LanguageDirective.related(request)
+            args["query"] = .string([LanguageDirective.lead(request), rules, agentQuery(request)].compactMap { $0 }.joined(separator: "\n\n"))
         }
-        if agent.accepts("outputSchema") { args["outputSchema"] = answerSchema }
+        if agent.accepts("outputSchema") { args["outputSchema"] = answerSchema(request) }
         if let effort = effort(request.mode, allowed: agent.allowedValues("effort")) { args["effort"] = .string(effort) }
         return .object(args)
     }
@@ -92,6 +102,8 @@ enum McpRequests {
         return preference.first { allowed.contains($0) }
     }
 
+    /// The task for the Agent: the replayed conversation, then the question. The answer language closes
+    /// it, so earlier answers in another language are not the last thing the Agent reads.
     static func agentQuery(_ request: AskRequest) -> String {
         let earlier = request.history(for: .exa)
             .filter { !$0.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -106,7 +118,7 @@ enum McpRequests {
             out += "\nFollow-up question: "
         }
         out += request.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return out
+        return out + "\n\n" + LanguageDirective.reminder(request)
     }
 
     private static func compactAnswer(_ turn: Turn) -> String? {
@@ -119,22 +131,23 @@ enum McpRequests {
         return String(head[..<space]) + "…"
     }
 
-    static func systemPrompt(_ mode: SearchMode, _ focus: Focus) -> String {
-        var out = "You are the answer engine of a search app. Answer the user's question directly in well-structured Markdown: " +
+    static func systemPrompt(_ request: AskRequest) -> String {
+        var out = LanguageDirective.lead(request).map { $0 + " " } ?? ""
+        out += "You are the answer engine of a search app. Answer the user's question directly in well-structured Markdown: " +
             "lead with the answer in one or two sentences, then add short sections, bullet lists or a table only where they help. " +
             "No preamble and do not restate the question. "
         out += "Cite sources inline with bracketed numbers such as [1] or [2][3], where the number is the 1-based position of the source " +
             "in the `sources` array you return; list every cited source there exactly once, in citation order. "
         out += "Put the whole Markdown answer in `answer`, and give three short follow-up questions the user is likely to ask next in `relatedQuestions`. "
-        switch mode {
+        switch request.mode {
         case .fast: out += "Keep it brief: two to four sentences or a short list."
         case .search: out += "Keep it concise, around 150 to 300 words."
         case .pro: out += "Give a thorough answer with short sections, checking key facts across several sources."
         case .research: out += "Write an in-depth report with headings that compares sources and notes disagreements or open questions."
         }
-        if let preference = sourcePreference(focus) { out += " " + preference }
+        if let preference = sourcePreference(request.focus) { out += " " + preference }
         // Last, so they outweigh the English instructions above and the language of the sources.
-        out += " " + AnswerLanguage.rule + " " + AnswerLanguage.relatedRule
+        out += " " + LanguageDirective.answer(request) + " " + LanguageDirective.related(request)
         return out
     }
 
@@ -149,35 +162,39 @@ enum McpRequests {
     }
 
     /// Agent API `outputSchema`: the answer, its numbered sources and follow-up questions in one run.
-    static let answerSchema: JSON = [
-        "type": "object",
-        "properties": [
-            "answer": [
-                "type": "string",
-                "description": "The complete answer in Markdown with inline [n] citations, in the language of the user's latest question.",
-            ],
-            "sources": [
-                "type": "array",
-                "maxItems": 20,
-                "description": "Every source cited in the answer, in citation order: [1] is the first entry.",
-                "items": [
-                    "type": "object",
-                    "properties": [
-                        "url": ["type": "string", "format": "uri"],
-                        "title": ["type": "string"],
+    static func answerSchema(_ request: AskRequest) -> JSON {
+        let language = LanguageDirective.language(request)
+        return [
+            "type": "object",
+            "properties": [
+                "answer": [
+                    "type": "string",
+                    "description": .string("The complete answer in Markdown with inline [n] citations, written in \(language) "
+                        + "unless the user's latest question explicitly asks for another language."),
+                ],
+                "sources": [
+                    "type": "array",
+                    "maxItems": 20,
+                    "description": "Every source cited in the answer, in citation order: [1] is the first entry.",
+                    "items": [
+                        "type": "object",
+                        "properties": [
+                            "url": ["type": "string", "format": "uri"],
+                            "title": ["type": "string"],
+                        ],
+                        "required": ["url", "title"],
                     ],
-                    "required": ["url", "title"],
+                ],
+                "relatedQuestions": [
+                    "type": "array",
+                    "maxItems": 3,
+                    "description": .string("Three short follow-up questions, written in \(language)."),
+                    "items": ["type": "string"],
                 ],
             ],
-            "relatedQuestions": [
-                "type": "array",
-                "maxItems": 3,
-                "description": "Three short follow-up questions, in the language of the user's latest question.",
-                "items": ["type": "string"],
-            ],
-        ],
-        "required": ["answer", "sources", "relatedQuestions"],
-    ]
+            "required": ["answer", "sources", "relatedQuestions"],
+        ]
+    }
 
     // MARK: Discover
 

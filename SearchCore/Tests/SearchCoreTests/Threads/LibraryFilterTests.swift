@@ -18,13 +18,18 @@ final class LibraryFilterTests: XCTestCase {
     )
 
     func testSearchMatchesTitleOrQuestionCaseInsensitively() {
-        XCTAssertTrue(LibraryFilter.matches(thread, query: ""))
-        XCTAssertTrue(LibraryFilter.matches(thread, query: "   "))
-        XCTAssertTrue(LibraryFilter.matches(thread, query: " battery "))
-        XCTAssertTrue(LibraryFilter.matches(thread, query: "solid-state"))
-        XCTAssertTrue(LibraryFilter.matches(thread, query: "SODIUM"))
-        XCTAssertFalse(LibraryFilter.matches(thread, query: "costs fell"), "answers are not searched")
-        XCTAssertFalse(LibraryFilter.matches(thread, query: "lithium"))
+        XCTAssertEqual(LibraryFilter.match(thread, query: ""), .row)
+        XCTAssertEqual(LibraryFilter.match(thread, query: "   "), .row)
+        XCTAssertEqual(LibraryFilter.match(thread, query: " battery "), .row)
+        XCTAssertEqual(LibraryFilter.match(thread, query: "solid-state"), .row)
+        XCTAssertEqual(LibraryFilter.match(thread, query: "SODIUM"), .row)
+        XCTAssertNil(LibraryFilter.match(thread, query: "lithium"))
+    }
+
+    func testSearchLooksInsideAnswersAndShowsTheTextAroundTheMatch() {
+        XCTAssertEqual(LibraryFilter.match(thread, query: "costs   FELL"), .answer(excerpt: "Summary. Costs fell — see the study. code"))
+        XCTAssertEqual(LibraryFilter.match(thread, query: "code"), .answer(excerpt: "…see the study. code"), "code blocks are searched too")
+        XCTAssertNil(LibraryFilter.match(thread, query: "example.com"), "link targets are not")
     }
 
     func testAThreadIsSavedWhenAnyOfItsTurnsIsKept() {

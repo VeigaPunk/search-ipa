@@ -98,16 +98,20 @@ public enum Citations {
         var fence: Fence?
         var offset = 0
         var previousEmpty = false
+        var itemIndent = 0
         for (index, line) in splitLinesKeepingEnds(all).enumerated() {
             if !hasDefinitions && definitionLabel(line, from: 0) != nil { hasDefinitions = true }
             if fence == nil, previousEmpty, line.last == "\n", let first = line.first,
                first != " ", first != "\t", first != "\n" {
                 starts[index] = offset
             }
-            if let open = fence {
+            let blank = isBlank(line)
+            let indent = blank ? 0 : leadingIndent(line)
+            if let open = fence, blank || indent >= open.itemIndent {
                 if open.closes(line) { fence = nil }
-            } else if let opening = Fence.openedBy(line) {
-                fence = opening
+            } else {
+                fence = Fence.openedBy(line, itemIndent: itemIndent)
+                if !blank { itemIndent = (fence == nil ? listItemIndent(line) : nil) ?? Swift.min(itemIndent, indent) }
             }
             previousEmpty = line.count == 1 && line[0] == "\n"
             for c in line { offset += UTF8.width(c) }
@@ -130,25 +134,28 @@ public enum Citations {
         var fence: Fence?
         var previousBlank = true
         var inIndentedCode = false
-        var inList = false
+        /// Column where the current list item's text starts, 0 outside a list; code in it is indented 4 more.
+        var itemIndent = 0
         for line in splitLinesKeepingEnds(all) {
-            if let open = fence {
+            let blank = isBlank(line)
+            let indent = blank ? 0 : leadingIndent(line)
+            if let open = fence, blank || indent >= open.itemIndent {
                 out.append(contentsOf: line)
                 if open.closes(line) { fence = nil }
                 previousBlank = false
                 continue
             }
-            if let opening = Fence.openedBy(line) {
+            fence = nil
+            if let opening = Fence.openedBy(line, itemIndent: itemIndent) {
                 flush(&prose, into: &out, sourceCount: sourceCount, definitions: definitions, mapping: mapping)
                 out.append(contentsOf: line)
                 fence = opening
+                itemIndent = Swift.min(itemIndent, indent)
                 previousBlank = false
                 inIndentedCode = false
                 continue
             }
-            let blank = isBlank(line)
-            let indented = !blank && leadingIndent(line) >= 4
-            if indented && !inList && (previousBlank || inIndentedCode) {
+            if !blank && indent >= itemIndent + 4 && (previousBlank || inIndentedCode) {
                 flush(&prose, into: &out, sourceCount: sourceCount, definitions: definitions, mapping: mapping)
                 out.append(contentsOf: line)
                 inIndentedCode = true
@@ -157,7 +164,7 @@ public enum Citations {
             }
             if !blank {
                 inIndentedCode = false
-                if !indented { inList = isListMarkerLine(line) }
+                itemIndent = listItemIndent(line) ?? Swift.min(itemIndent, indent)
             }
             if !blank && definitionLabel(line, from: 0) != nil {
                 flush(&prose, into: &out, sourceCount: sourceCount, definitions: definitions, mapping: mapping)
@@ -352,25 +359,29 @@ public enum Citations {
     private struct Fence {
         let char: Unicode.Scalar
         let length: Int
+        let indent: Int
+        /// Column its list item's text starts at (0 outside a list): a line left of it leaves the item and ends the fence.
+        let itemIndent: Int
 
         func closes(_ line: Scalars) -> Bool {
             var trimmed = line[...]
             while let last = trimmed.last, last == "\n" || last == "\r" { trimmed = trimmed.dropLast() }
-            if leadingIndent(trimmed) > 3 { return false }
-            let body = trimmed.drop { $0 == " " }
+            if leadingIndent(trimmed) > indent + 3 { return false }
+            let body = trimmed.drop { $0 == " " || $0 == "\t" }
             let run = body.prefix { $0 == char }.count
             return run >= length && isBlank(body.dropFirst(run))
         }
 
-        static func openedBy(_ line: Scalars) -> Fence? {
-            if leadingIndent(line[...]) > 3 { return nil }
-            let body = line.drop { $0 == " " }
+        static func openedBy(_ line: Scalars, itemIndent: Int) -> Fence? {
+            let indent = leadingIndent(line[...])
+            if indent > itemIndent + 3 { return nil }
+            let body = line.drop { $0 == " " || $0 == "\t" }
             guard let first = body.first, first == "`" || first == "~" else { return nil }
             let run = body.prefix { $0 == first }.count
             if run < 3 { return nil }
             // A backtick fence's info string may not contain backticks.
             if first == "`" && body.dropFirst(run).contains("`") { return nil }
-            return Fence(char: first, length: run)
+            return Fence(char: first, length: run, indent: indent, itemIndent: indent >= itemIndent ? itemIndent : 0)
         }
     }
 
@@ -400,20 +411,24 @@ public enum Citations {
         return labels
     }
 
-    /// `^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)`
-    private static func isListMarkerLine(_ line: Scalars) -> Bool {
+    /// `[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]{1,4}|\s|$)`: the column where the text of the list item
+    /// `line` opens starts, with tab stops every 4; nil when it opens none.
+    private static func listItemIndent(_ line: Scalars) -> Int? {
         var j = 0
-        while j < line.count && line[j] == " " && j < 3 { j += 1 }
-        guard j < line.count else { return false }
+        while j < line.count && (line[j] == " " || line[j] == "\t") { j += 1 }
+        guard j < line.count else { return nil }
         if line[j] == "-" || line[j] == "*" || line[j] == "+" {
             j += 1
         } else {
             let begin = j
             while j < line.count && isDigit(line[j]) && j - begin < 9 { j += 1 }
-            guard j > begin, j < line.count, line[j] == "." || line[j] == ")" else { return false }
+            guard j > begin, j < line.count, line[j] == "." || line[j] == ")" else { return nil }
             j += 1
         }
-        return j >= line.count || isRegexSpace(line[j])
+        guard j >= line.count || isRegexSpace(line[j]) else { return nil }
+        let markerEnd = j
+        while j < line.count && j - markerEnd < 4 && (line[j] == " " || line[j] == "\t") { j += 1 }
+        return line[..<j].reduce(0) { width, c in width + (c == "\t" ? 4 - width % 4 : 1) }
     }
 
     private static func splitLinesKeepingEnds(_ all: Scalars) -> [Scalars] {

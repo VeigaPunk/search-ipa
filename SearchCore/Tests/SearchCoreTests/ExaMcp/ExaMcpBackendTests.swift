@@ -101,11 +101,11 @@ final class ExaMcpBackendTests: XCTestCase {
         let agentCalls = server.toolCalls(McpToolNames.agentRun)
         XCTAssertEqual(agentCalls.count, 2)
         let create = try XCTUnwrap(agentCalls[0].arguments)
-        XCTAssertEqual(create["query"], "How do lithium-ion batteries degrade over time?")
+        XCTAssertEqual(create["query"], .string("How do lithium-ion batteries degrade over time?\n\n" + englishReminder))
         XCTAssertEqual(create["effort"], "low")
         XCTAssertEqual(Set(create["outputSchema"]?["properties"]?.object?.keys ?? [:].keys), ["answer", "sources", "relatedQuestions"])
-        XCTAssertEqual(create["outputSchema"], McpRequests.answerSchema)
-        XCTAssertTrue(create["systemPrompt"]?.string?.hasSuffix(AnswerLanguage.rule + " " + AnswerLanguage.relatedRule) == true)
+        XCTAssertEqual(create["outputSchema"], McpRequests.answerSchema(AskRequest(query: "", provider: .exa)))
+        XCTAssertTrue(create["systemPrompt"]?.string?.hasSuffix(englishRule + " " + englishRelatedRule) == true)
         XCTAssertNotNil(agentCalls[0].params?["_meta"]?["progressToken"]?.string)
         XCTAssertEqual(agentCalls[1].arguments, ["runId": .string(runId)])
     }
@@ -230,19 +230,19 @@ final class ExaMcpBackendTests: XCTestCase {
         _ = try await collect(backend().ask(AskRequest(query: "How old is he?", history: [earlier], mode: .fast, focus: .news, provider: .exa)))
 
         let search = try XCTUnwrap(server.toolCalls(McpToolNames.webSearch).first?.arguments)
-        XCTAssertEqual(search["query"], "Who is the CEO of OpenAI? How old is he?")
+        XCTAssertEqual(search["query"], "How old is he?", "the objective carries the earlier question")
         XCTAssertEqual(search["numResults"], 6)
         XCTAssertTrue(search["objective"]?.string?.contains("\"Who is the CEO of OpenAI?\"") == true)
         let agent = try XCTUnwrap(server.toolCalls(McpToolNames.agentRun).first?.arguments)
         let query = try XCTUnwrap(agent["query"]?.string)
         XCTAssertTrue(query.hasPrefix("Conversation so far (oldest first):\nUser: Who is the CEO of OpenAI?\nAssistant: Sam Altman is the CEO of OpenAI."), query)
-        XCTAssertTrue(query.hasSuffix("…\n\nFollow-up question: How old is he?"), query)
+        XCTAssertTrue(query.hasSuffix("…\n\nFollow-up question: How old is he?\n\n" + englishReminder), query)
         XCTAssertEqual(agent["effort"], "minimal")
         let prompt = try XCTUnwrap(agent["systemPrompt"]?.string)
         XCTAssertTrue(prompt.contains("recent reporting"))
         XCTAssertTrue(prompt.contains("Keep it brief"))
-        XCTAssertTrue(prompt.contains(AnswerLanguage.rule))
-        XCTAssertTrue(prompt.contains(AnswerLanguage.relatedRule))
+        XCTAssertTrue(prompt.contains(englishRule))
+        XCTAssertTrue(prompt.contains(englishRelatedRule))
     }
 
     func testAnotherProvidersTurnsAreSentAsQuestionsOnly() {
@@ -261,7 +261,7 @@ final class ExaMcpBackendTests: XCTestCase {
         XCTAssertEqual(
             McpRequests.agentQuery(request),
             "Conversation so far (oldest first):\nUser: parallel question\nUser: old question\nUser: exa question\n" +
-                "Assistant: exa answer\n\nFollow-up question: What next?"
+                "Assistant: exa answer\n\nFollow-up question: What next?\n\n" + englishReminder
         )
     }
 
@@ -274,7 +274,8 @@ final class ExaMcpBackendTests: XCTestCase {
 
         let agent = try XCTUnwrap(server.toolCalls(McpToolNames.agentRun).first?.arguments)
         XCTAssertNil(agent["systemPrompt"])
-        XCTAssertTrue(agent["query"]?.string?.hasSuffix(AnswerLanguage.rule + " " + AnswerLanguage.relatedRule) == true)
+        XCTAssertTrue(agent["query"]?.string?.hasPrefix(englishRule + " " + englishRelatedRule + "\n\n") == true)
+        XCTAssertTrue(agent["query"]?.string?.hasSuffix(englishReminder) == true)
     }
 
     // MARK: Effort
