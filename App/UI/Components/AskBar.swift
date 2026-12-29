@@ -36,6 +36,8 @@ struct AskBar: View {
     private let isStreaming: Bool
     private let onSubmit: (String, SearchMode, Focus) -> Void
     private let onStop: (() -> Void)?
+    /// Text from another app to add to the field; set back to nil once taken.
+    private let shared: Binding<String?>
 
     @State private var text = ""
     @State private var mode: SearchMode
@@ -43,6 +45,7 @@ struct AskBar: View {
     @FocusState private var fieldFocused: Bool
 
     init(placeholder: String, defaultMode: SearchMode, defaultFocus: Focus = .web, isStreaming: Bool = false,
+         shared: Binding<String?> = .constant(nil),
          onSubmit: @escaping (String, SearchMode, Focus) -> Void, onStop: (() -> Void)? = nil) {
         self.placeholder = placeholder
         self.defaultMode = defaultMode
@@ -50,6 +53,7 @@ struct AskBar: View {
         self.isStreaming = isStreaming
         self.onSubmit = onSubmit
         self.onStop = onStop
+        self.shared = shared
         _mode = State(initialValue: defaultMode)
         _focus = State(initialValue: defaultFocus)
     }
@@ -97,10 +101,18 @@ struct AskBar: View {
         // Empty card space belongs to the text field; the chips and the button still win.
         .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .onTapGesture { fieldFocused = true }
+        .onAppear { takeShared(shared.wrappedValue) }
+        .onChange(of: shared.wrappedValue) { newValue in takeShared(newValue) }
         .onChange(of: defaultMode) { newValue in mode = newValue }
         .onChange(of: defaultFocus) { newValue in focus = newValue }
         .animation(.easeInOut(duration: 0.18), value: showsStop)
         .animation(.easeInOut(duration: 0.18), value: canSubmit)
+    }
+
+    private func takeShared(_ question: String?) {
+        guard let question else { return }
+        text = SharedText.adding(question, to: text)
+        shared.wrappedValue = nil
     }
 
     private func submit() {

@@ -109,8 +109,8 @@ public protocol ThreadEngine: AnyObject, Sendable {
     func ask(threadId: String?, query: String, mode: SearchMode, focus: Focus) async throws -> String
     /// Stops the running turn of this thread, if any (status becomes `.stopped`, partial text kept).
     func stop(threadId: String)
-    /// Re-runs a failed or stopped turn in place, with the provider active now.
-    func retry(threadId: String, turnId: String) async
+    /// Re-runs a turn in place with `provider`, which stays inactive if it was; nil asks the provider active now.
+    func retry(threadId: String, turnId: String, provider: Provider?) async
     /// Whether this thread has a turn streaming now.
     func isRunning(threadId: String) -> Bool
 }

@@ -1,0 +1,55 @@
+name: iOS release
+
+# Attaches the IPA that .github/ios-release.json names to its GitHub release, which is made when there is none.
+# The file is the very one that a run of ios.yml built and tested, known by its checksum. To publish a newer one,
+# change the JSON on main, or run this by hand from the Actions tab.
+on:
+  push:
+    branches: [main]
+    paths: [.github/ios-release.json]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Attach the IPA
+        run: |
+          set -euo pipefail
+          get() { jq -er ".$1" .github/ios-release.json; }
+          tag=$(get tag) file=$(get file) sum=$(get sha256)
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$file"
+          if gh release view "$tag" --json assets --jq '.assets[].name' 2> /dev/null | grep -Fxq "$file"; then
+            curl -fsSL --retry 3 -o there.ipa "$url"
+            echo "$sum  there.ipa" | sha256sum --check -
+            echo "$file is already published"; exit 0
+          fi
+          gh run download "$(get run)" --name "$(get artifact)" --dir built
+          mv "$(find built -name '*.ipa' | head -n 1)" "$file"
+          echo "$sum  $file" | sha256sum --check -
+          get notes > section.md
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release view "$tag" --json body --jq .body > notes.md
+            gh release upload "$tag" "$file"
+            if ! grep -Fq "$file" notes.md; then
+              { cat notes.md; echo; cat section.md; } > all.md
+              gh release edit "$tag" --notes-file all.md
+            fi
+          else
+            gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "$(get title)" --notes-file section.md
+          fi
+          curl -fsSL --retry 5 --retry-all-errors -o there.ipa "$url"
+          echo "$sum  there.ipa" | sha256sum --check -

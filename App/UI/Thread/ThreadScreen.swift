@@ -149,7 +149,7 @@ struct ThreadScreen: View {
         let actions = ThreadTurnActions(
             showSources: { turn in sourcesFor = ThreadSourcesSelection(id: turn.id) },
             openLink: openLink,
-            retry: { turn in retry(turn) },
+            retry: { turn, provider in retry(turn, with: provider) },
             copy: { turn in copy(turn) },
             askRelated: { question in
                 let last = thread.turns.last
@@ -167,7 +167,8 @@ struct ThreadScreen: View {
                         index: index,
                         isLast: isLast,
                         busy: busy,
-                        saved: app.settings.savesHistory(turn.provider),
+                        settings: app.settings,
+                        signedIn: app.authState.sessions.map(\.provider),
                         actions: actions
                     )
                     // Only the turn that changed re-renders (and re-parses its Markdown).
@@ -358,11 +359,12 @@ struct ThreadScreen: View {
         toast = ThreadToast(message: "Copied to clipboard")
     }
 
-    private func retry(_ turn: Turn) {
+    /// Asks the turn's question again: `provider` when one was picked, else the active one.
+    private func retry(_ turn: Turn, with provider: Provider?) {
         guard !app.container.engine.isRunning(threadId: threadId) else { return }
         let engine = app.container.engine
         let id = threadId
-        Task { await engine.retry(threadId: id, turnId: turn.id) }
+        Task { await engine.retry(threadId: id, turnId: turn.id, provider: provider) }
     }
 
     /// Asks in this thread; when it cannot start, the question stays on screen with Retry.

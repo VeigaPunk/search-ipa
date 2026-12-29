@@ -21,7 +21,7 @@ commit is under the repository's Actions tab (workflow **iOS**); its artifacts a
 
 ## Unit tests (Linux and macOS)
 
-`SearchCore` has 385 XCTest cases, run on Linux in the `swift:6.2-noble` container
+`SearchCore` has 413 XCTest cases, run on Linux in the `swift:6.2-noble` container
 (`bash tools/swift-linux.sh test`) and again on the macOS runner (`swift test`). They
 prove, against handwritten and fixture-server-shaped fixtures:
 
@@ -113,6 +113,14 @@ Run on Linux for this version, besides the unit tests above:
 
 Not run on Linux: everything in `App/` other than the transport (SwiftUI, Keychain,
 the release Info.plist step); the CI run of the version's commit covers those.
+
+## 0.7.0
+
+The language rules, the provider pick on retry, the search inside answers and the code-in-lists
+fix are covered by unit tests ported from Android, with a scripted language detector. On macOS one
+test also runs Apple's recognizer on four plain questions. The UI run opens **Rewrite with**.
+Not exercised: the **Ask Search** shortcut from the Shortcuts app or Siri, and an answer in the
+wrong language from a real provider.
 
 ## Released IPA in the Simulator (`ipa-smoke`)
 

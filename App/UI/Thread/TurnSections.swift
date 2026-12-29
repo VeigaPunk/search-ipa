@@ -10,7 +10,8 @@ struct ThreadTurnActions {
     var showSources: (Turn) -> Void
     /// Opens a link from the answer or a source (web links only; the page explains a refusal).
     var openLink: (String) -> Void
-    var retry: (Turn) -> Void
+    /// Asks again: the picked provider, or the active one for nil.
+    var retry: (Turn, Provider?) -> Void
     var copy: (Turn) -> Void
     var askRelated: (String) -> Void
 }
@@ -22,8 +23,9 @@ struct ThreadTurnView: View {
     let isLast: Bool
     /// A turn of this thread is streaming: retry, rewrite and related questions wait for it.
     let busy: Bool
-    /// The answer is kept (its provider has Save history on).
-    let saved: Bool
+    let settings: AppSettings
+    /// Every signed-in provider, in `Provider.allCases` order.
+    let signedIn: [Provider]
     let actions: ThreadTurnActions
 
     private var streaming: Bool { turn.status == .streaming }
@@ -57,22 +59,30 @@ struct ThreadTurnView: View {
                 ErrorNotice(
                     message: turn.error ?? "Something went wrong while answering.",
                     actionLabel: busy ? nil : "Retry",
-                    onAction: { actions.retry(turn) }
+                    onAction: { actions.retry(turn, nil) }
                 )
                 .padding(.horizontal, threadPageMargin)
                 .padding(.top, 16)
+                let others = signedIn.filter { $0 != turn.provider }
+                if !busy && !others.isEmpty {
+                    ThreadTryAnotherProvider(providers: others, settings: settings) { actions.retry(turn, $0) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, threadPageMargin)
+                }
             case .stopped:
-                ThreadStoppedNote(canRetry: !busy) { actions.retry(turn) }
+                ThreadStoppedNote(canRetry: !busy) { actions.retry(turn, nil) }
             case .streaming, .complete:
                 EmptyView()
             }
             if !streaming && !turn.answer.isEmpty {
                 ThreadTurnFooter(
                     turn: turn,
-                    saved: saved,
+                    settings: settings,
                     showRewrite: isLast,
                     canRewrite: !busy,
-                    onRewrite: { actions.retry(turn) },
+                    // With one provider there is nothing to pick.
+                    rewriteWith: signedIn.count > 1 ? signedIn : [],
+                    onRewrite: { actions.retry(turn, $0) },
                     onCopy: { actions.copy(turn) }
                 )
             }
@@ -88,7 +98,7 @@ extension ThreadTurnView: Equatable {
     /// Actions are left out: they only reach the page's state, which outlives any one render.
     nonisolated static func == (lhs: ThreadTurnView, rhs: ThreadTurnView) -> Bool {
         lhs.turn == rhs.turn && lhs.index == rhs.index && lhs.isLast == rhs.isLast
-            && lhs.busy == rhs.busy && lhs.saved == rhs.saved
+            && lhs.busy == rhs.busy && lhs.settings == rhs.settings && lhs.signedIn == rhs.signedIn
     }
 }
 
@@ -341,15 +351,25 @@ private struct ThreadMoreSourcesCard: View {
     }
 }
 
-/// Thumbnails from sources that carry an image; tapping one opens its source.
+/// Thumbnails from sources that carry an image; tapping one opens its source. Images that fail to load are left out.
 private struct ThreadImageStrip: View {
     let sources: [Source]
     let onOpen: (String) -> Void
 
+    @State private var broken: Set<String> = []
+
     var body: some View {
+        let shown = sources.filter { source in
+            guard let image = source.image else { return false }
+            return WebLink.url(image) != nil && !broken.contains(image)
+        }
+        if !shown.isEmpty { strip(shown) }
+    }
+
+    private func strip(_ shown: [Source]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(Array(sources.enumerated()), id: \.offset) { _, source in
+                ForEach(Array(shown.enumerated()), id: \.element.url) { _, source in
                     Button {
                         onOpen(source.url)
                     } label: {
@@ -357,7 +377,12 @@ private struct ThreadImageStrip: View {
                             Palette.surfaceSunken
                             if let image = source.image.flatMap(WebLink.url) {
                                 AsyncImage(url: image) { phase in
-                                    if let loaded = phase.image { loaded.resizable().scaledToFill() }
+                                    if let loaded = phase.image {
+                                        loaded.resizable().scaledToFill()
+                                    } else if let error = phase.error, (error as? URLError)?.code != .cancelled {
+                                        // A load cancelled by scrolling away is tried again.
+                                        Color.clear.onAppear { if let link = source.image { broken.insert(link) } }
+                                    }
                                 }
                             }
                         }
@@ -436,15 +461,72 @@ struct ThreadAnswerSection: View {
 
 // MARK: - After the answer
 
+/// Under a failed answer: asks another signed-in provider the same question, picked from a menu when there are several.
+private struct ThreadTryAnotherProvider: View {
+    let providers: [Provider]
+    let settings: AppSettings
+    let onPick: (Provider) -> Void
+
+    var body: some View {
+        Group {
+            if providers.count == 1, let only = providers.first {
+                Button { onPick(only) } label: { label("Try \(only.label)") }
+            } else {
+                Menu {
+                    ThreadProviderChoices(title: "Answer with", providers: providers, settings: settings, onPick: onPick)
+                } label: {
+                    label("Try another provider")
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("try-another-provider")
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(.label)
+            .foregroundStyle(Palette.accent)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+/// Menu items that pick who answers one question; the active provider stays as it is. Says whose answers are not kept.
+private struct ThreadProviderChoices: View {
+    let title: String
+    let providers: [Provider]
+    let settings: AppSettings
+    let onPick: (Provider) -> Void
+
+    var body: some View {
+        Section(title) {
+            ForEach(providers) { provider in
+                Button { onPick(provider) } label: {
+                    Text(provider.label)
+                    if !settings.savesHistory(provider) { Text("Not saved") }
+                }
+                .accessibilityIdentifier("answer-with-\(provider.rawValue)")
+            }
+        }
+    }
+}
+
 /// Share / rewrite / copy, and who answered with which mode; the attribution moves under the
 /// buttons when one row is too narrow.
 private struct ThreadTurnFooter: View {
     let turn: Turn
-    let saved: Bool
+    let settings: AppSettings
     let showRewrite: Bool
     let canRewrite: Bool
-    let onRewrite: () -> Void
+    /// The providers Rewrite offers in a menu; empty when it asks the active one at once.
+    let rewriteWith: [Provider]
+    let onRewrite: (Provider?) -> Void
     let onCopy: () -> Void
+
+    /// The answer is kept (its provider has Save history on).
+    private var saved: Bool { settings.savesHistory(turn.provider) }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -472,8 +554,17 @@ private struct ThreadTurnFooter: View {
             .accessibilityLabel("Share answer")
             .accessibilityIdentifier("answer-share")
             if showRewrite {
-                Button(action: onRewrite) {
-                    footerIcon("arrow.triangle.2.circlepath")
+                Group {
+                    if rewriteWith.isEmpty {
+                        Button { onRewrite(nil) } label: { footerIcon("arrow.triangle.2.circlepath") }
+                    } else {
+                        Menu {
+                            ThreadProviderChoices(title: "Rewrite with", providers: rewriteWith, settings: settings) { onRewrite($0) }
+                        } label: {
+                            footerIcon("arrow.triangle.2.circlepath")
+                                .foregroundStyle(canRewrite ? Palette.textMuted : Palette.textSubtle.opacity(0.5))
+                        }
+                    }
                 }
                 .disabled(!canRewrite)
                 .accessibilityLabel("Rewrite answer")

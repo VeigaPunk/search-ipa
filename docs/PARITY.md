@@ -1,6 +1,6 @@
-# Parity with search-apk 0.5.0
+# Parity with search-apk 0.7.0
 
-Each user-visible feature of the released Android app (`com.searchapk.app` 0.5.0, as
+Each user-visible feature of the released Android app (`com.searchapk.app` 0.7.0, as
 described by its README, `docs/PROVIDERS.md` and `docs/ARCHITECTURE.md`) and what this
 iOS prototype does with it.
 
@@ -35,7 +35,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | --- | --- | --- |
 | Home: wordmark, "Try asking" suggestions, ask bar | Ported | A suggestion uses the default mode and Web focus. |
 | Modes Fast / Search / Pro / Research and Focus Web / Academic / News / Social / Code | Ported | Same per-provider mapping (models, effort, context size, domain filters, prompts). |
-| Answers requested in the language of the latest question | Ported | |
+| Answers in the language of the question: the app detects it on the device, names it to every provider, discards an answer that arrives in another language and asks once more, and leaves out follow-up questions in another language | Adapted | Apple's `NLLanguageRecognizer` instead of ML Kit. The confidence thresholds are the ones Android chose from ML Kit's scores and were not tuned again. |
 | Exa API-key answers (`POST /answer`, SSE, citations, related questions) | Ported | |
 | Exa account answers (MCP `web_search_exa` then `agent_run`, progress, 30-minute bound, cancellation notice on Stop) | Ported | |
 | Parallel answers (`POST /v1/responses`, SSE, `url_citation` numbering, read pages, follow-up questions request) | Ported | |
@@ -47,6 +47,10 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Follow-up in the same thread; suggested questions | Ported | |
 | Stop keeps partial text and offers Retry; Retry uses the provider active now | Ported | |
 | Copy, Share, Rewrite under a finished answer | Adapted | Share uses the iOS share sheet. |
+| Rewrite with another signed-in provider, or try one after a failure; the active provider stays as it is | Ported | |
+| "Ask Search" in the share sheet and text-selection menu; nothing is sent until Send | Adapted | An App Shortcut, **Ask Search**, for the Shortcuts app and Siri; a shortcut with "Show in Share Sheet" on takes shared text. A share extension would need its own app ID on a free Apple ID. |
+| Code in lists keeps text such as `[7]`, on screen and in exports | Ported | |
+| Source images that fail to load leave no blank tile | Ported | |
 | Each answer names its provider and mode | Ported | |
 | Answers keep streaming when you leave the thread screen | Ported | Inside the running app. iOS suspends a backgrounded app after a short time, which pauses or drops the stream; the turn then ends as failed or stopped and can be retried. |
 | Opening a source or link | Adapted | In-app Safari view (`SFSafariViewController`) instead of a Custom Tab; only http and https links open. |
@@ -59,7 +63,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | --- | --- | --- |
 | Discover: topics, pull to refresh, story cards, tap asks `Tell me about: <title>` with News focus, open icon opens the publisher page | Ported | Same per-provider requests (Exa `/search` or MCP advanced search, Parallel `/v1/search`, Brave `/res/v1/news/search`). |
 | Discover remembers the selected topic across restarts | Deferred | Starts on Top each launch; small state not wired in the prototype. |
-| Library: threads by recency, search by title or question, swipe to delete with Undo, row menu, **Not saved** marker | Ported | |
+| Library: threads by recency, search by title, question or answer, swipe to delete with Undo, row menu, **Not saved** marker | Ported | |
 | Export a thread as Markdown, PDF (A4) or plain text through the system file picker | Adapted | The file goes to the iOS share sheet, which offers "Save to Files" and other apps. The file is written off the main thread; "Preparing export…" shows if that takes more than a moment. "Exported" shows once the chosen action completes; nothing shows when the sheet is cancelled. |
 | Share thread (kept answers only); each exported answer ends with the AI-and-provider line | Ported | |
 
@@ -77,7 +81,7 @@ unit-tested against fixtures; no real provider account or key has been used.
 | Default mode | Ported | |
 | Clear history | Ported | |
 | Open-source licences | Adapted | Lists what the iOS app ships: this app's MIT licence and JetBrains Mono's OFL. The Android list also covers Android-only libraries. |
-| Version row | Adapted | Shows the iOS prototype version (0.1.1). |
+| Version row | Adapted | Shows the version of the Android release it follows. |
 
 ## Design
 
@@ -96,7 +100,7 @@ Android backup rules, TalkBack (VoiceOver labels exist but were not checked).
 
 ## Summary
 
-Counts by row above: 34 ported (one of them, the 0.4.0 record migration, has nothing to read on iOS), 12 adapted, 4 deferred (resuming a sign-in after the
+Counts by row above: 37 ported (one of them, the 0.4.0 record migration, has nothing to read on iOS), 14 adapted, 4 deferred (resuming a sign-in after the
 app was killed; immediate poll on returning from the browser; "no browser" message;
 Discover topic persistence). One smaller visual gap is noted inline: italic text may
 render upright.

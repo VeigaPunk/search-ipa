@@ -163,12 +163,12 @@ final class ParallelBackendTests: XCTestCase {
             XCTAssertEqual(body["model"], "parallel")
             XCTAssertEqual(body["reasoning"]?["effort"]?.string, effort)
             XCTAssertEqual(body["stream"], true)
-            XCTAssertEqual(body["input"], "What is Parallel?")
+            XCTAssertEqual(body["input"], .string("What is Parallel?\n\n" + englishReminder))
             XCTAssertNil(body["tools"])
             let instructions = try XCTUnwrap(body["instructions"]?.string)
-            XCTAssertTrue(instructions.hasPrefix("Answer in clear Markdown."))
+            XCTAssertTrue(instructions.hasPrefix(parallelOpening + " Answer in clear Markdown."))
             XCTAssertTrue(instructions.contains("citations are attached separately."))
-            XCTAssertTrue(instructions.hasSuffix(AnswerLanguage.rule))
+            XCTAssertTrue(instructions.hasSuffix(englishRule))
             XCTAssertEqual(instructions.contains("Write an in-depth report:"), mode == .research)
             XCTAssertFalse(instructions.contains("Prefer "))
         }
@@ -185,7 +185,7 @@ final class ParallelBackendTests: XCTestCase {
             let fake = transport(answer: sseResponse(okStream("ok")))
             _ = try await collect(backend(fake).ask(ask(focus: focus)))
             let body = try XCTUnwrap(fake.requests[0].jsonBody)
-            XCTAssertEqual(body["instructions"]?.string, ParallelBackend.baseInstructions + " " + hints[focus]! + " " + AnswerLanguage.rule)
+            XCTAssertEqual(body["instructions"]?.string, parallelOpening + " " + ParallelBackend.baseInstructions + " " + hints[focus]! + " " + englishRule)
             switch focus {
             case .academic, .social:
                 let tool = try XCTUnwrap(body["tools"]?[0])
@@ -230,7 +230,7 @@ final class ParallelBackendTests: XCTestCase {
         XCTAssertEqual(contents[2], "question three")
         XCTAssertEqual(contents[3], String(repeating: "a", count: 1500) + "…")
         XCTAssertEqual(contents[5], "\(literal)\nSources")
-        XCTAssertEqual(contents[6], "What next?")
+        XCTAssertEqual(contents[6], "What next?\n\n" + englishReminder)
     }
 
     func testHistoryDropsOldestTurnsOverBudget() async throws {
@@ -243,7 +243,7 @@ final class ParallelBackendTests: XCTestCase {
         _ = try await collect(backend(fake).ask(ask("What next?", history: history)))
         let input = try XCTUnwrap(fake.requests[0].jsonBody?["input"]?.array)
         XCTAssertEqual(input.compactMap { $0["content"]?.string },
-                       [String(repeating: "y", count: 8000), String(repeating: "z", count: 8000), "What next?"])
+                       [String(repeating: "y", count: 8000), String(repeating: "z", count: 8000), "What next?\n\n" + englishReminder])
     }
 
     func testAnotherProvidersTurnsAreSentAsQuestionsOnly() async throws {
@@ -259,7 +259,7 @@ final class ParallelBackendTests: XCTestCase {
             ["role": "user", "content": "old question"],
             ["role": "user", "content": "parallel question"],
             ["role": "assistant", "content": "parallel answer"],
-            ["role": "user", "content": "What next?"],
+            ["role": "user", "content": .string("What next?\n\n" + englishReminder)],
         ])
     }
 
@@ -292,14 +292,19 @@ final class ParallelBackendTests: XCTestCase {
         XCTAssertEqual(body, [
             "model": "parallel",
             "reasoning": ["effort": "low"],
-            "input": .string("Suggest 3 short follow-up questions a curious reader might ask next. \(AnswerLanguage.relatedRule) Question: What is Parallel?"),
+            "instructions": .string(ParallelBackend.relatedInstructions + " " + englishRelatedRule),
+            "input": "What is Parallel?",
             "text": [
                 "format": [
                     "type": "json_schema",
                     "name": "follow_up_questions",
                     "schema": [
                         "type": "object",
-                        "properties": ["questions": ["type": "array", "items": ["type": "string"]]],
+                        "properties": ["questions": [
+                            "type": "array",
+                            "description": "3 short follow-up questions, each written in English (en).",
+                            "items": ["type": "string", "description": "One follow-up question written in English (en)."],
+                        ]],
                         "required": ["questions"],
                         "additionalProperties": false,
                     ],
@@ -549,3 +554,6 @@ private struct SlowSendTransport: HTTPTransport {
         try await inner.stream(request)
     }
 }
+
+private let parallelOpening =
+    "Write the entire answer in English (en) unless the user's latest question explicitly asks for another language."

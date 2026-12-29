@@ -185,6 +185,14 @@ final class ScreenshotTests: FixtureUITestCase {
         ask("fixture:short What does a heat pump do")
         waitFor("thread-view", timeout: 30)
         waitFor("answer-copy", timeout: 90)
+        // Rewrite offers both signed-in providers; picking one leaves Brave Search active.
+        tap("answer-rewrite")
+        let parallel = app.buttons["Parallel"].firstMatch
+        XCTAssertTrue(parallel.waitForExistence(timeout: 5), "Rewrite should offer the other signed-in provider")
+        snap("14a-rewrite-with")
+        // Close the menu without choosing.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
         scrollToTop()
         snap("14-thread-brave-session-only")
         goBack()

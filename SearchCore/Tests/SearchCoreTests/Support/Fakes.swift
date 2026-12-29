@@ -134,7 +134,12 @@ func collect(_ stream: AsyncThrowingStream<AnswerEvent, Error>) async throws -> 
 
 /// The answer text the events build (all text deltas joined).
 func answerText(_ events: [AnswerEvent]) -> String {
-    events.compactMap { if case let .textDelta(t) = $0 { return t }; return nil }.joined()
+    events.compactMap { event in
+        switch event {
+        case let .textDelta(text), let .appText(text): return text
+        default: return nil
+        }
+    }.joined()
 }
 
 /// The last source list the events carry.

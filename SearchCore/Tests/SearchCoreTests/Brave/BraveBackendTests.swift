@@ -98,9 +98,10 @@ final class BraveBackendTests: XCTestCase {
         let expected: JSON = [
             "model": "brave",
             "stream": true,
+            "language": "en",
             "enable_citations": true,
             "web_search_options": ["search_context_size": "medium"],
-            "messages": [["role": "user", "content": .string("What is Brave?\n\n" + AnswerLanguage.rule)]],
+            "messages": [["role": "user", "content": .string("What is Brave?\n\n" + englishReminder)]],
         ]
         XCTAssertEqual(request.jsonBody, expected)
     }
@@ -141,9 +142,9 @@ final class BraveBackendTests: XCTestCase {
             return messages.first?["content"]?.string ?? ""
         }
         XCTAssertEqual(contents[0], "Earlier in this conversation:\n\nQ: earlier question\nA: earlier answer\n\n" +
-            "Follow-up question: follow-up\n\n" + AnswerLanguage.rule)
-        XCTAssertEqual(contents[1], "What is Brave?\n\nPrefer recent reporting from established news outlets.\n\n" + AnswerLanguage.rule)
-        XCTAssertEqual(contents[2], "What is Brave?\n\nPrefer official documentation, GitHub and Stack Overflow.\n\n" + AnswerLanguage.rule)
+            "Follow-up question: follow-up\n\n" + englishReminder)
+        XCTAssertEqual(contents[1], "What is Brave?\n\nPrefer recent reporting from established news outlets.\n\n" + englishReminder)
+        XCTAssertEqual(contents[2], "What is Brave?\n\nPrefer official documentation, GitHub and Stack Overflow.\n\n" + englishReminder)
     }
 
     func testAnotherProvidersTurnsAreSentAsQuestionsOnly() async throws {
@@ -260,7 +261,8 @@ final class BraveBackendTests: XCTestCase {
         XCTAssertEqual(web.method, "GET")
         XCTAssertEqual(web.url.host, "api.search.brave.com")
         XCTAssertEqual(web.url.path, "/res/v1/web/search")
-        XCTAssertEqual(web.query, ["q": "What is Brave?", "count": "10", "text_decorations": "false", "result_filter": "web"])
+        XCTAssertEqual(web.query, ["q": "What is Brave?", "count": "10", "text_decorations": "false", "result_filter": "web",
+                                   "search_lang": "en"])
         XCTAssertEqual(web.header("X-Subscription-Token"), "test-key")
         XCTAssertEqual(web.header("Accept"), "application/json")
 
@@ -482,11 +484,34 @@ final class BraveBackendTests: XCTestCase {
             (418, "", SearchError(.unknown, "Something went wrong talking to Brave Search.")),
         ]
         for (status, body, expected) in cases {
-            let transport = FakeTransport(responses: [HTTPResponse(status: status, text: body)])
+            let transport = FakeTransport { _ in HTTPResponse(status: status, text: body) }
             let (_, error) = await expectFailure(backend(transport).ask(ask()))
             XCTAssertEqual(error, expected, "HTTP \(status)")
-            XCTAssertEqual(transport.requests.count, 1)
+            // A 422 may be about the language field: it is asked once more without it.
+            XCTAssertEqual(transport.requests.count, status == 422 ? 2 : 1)
         }
+    }
+
+    func testARejectedLanguageIsAskedOnceMoreWithoutTheField() async throws {
+        let transport = FakeTransport { request in
+            request.jsonBody?["language"] == nil
+                ? HTTPResponse(status: 500, text: "") : HTTPResponse(status: 422, text: #"{"error":{"detail":"bad language"}}"#)
+        }
+        _ = await expectFailure(backend(transport).ask(ask()))
+        XCTAssertEqual(transport.requests.map { $0.jsonBody?["language"] }, ["en", nil])
+    }
+
+    func testRegionalFormsFollowTheDevice() {
+        func form(_ code: String, _ device: String) -> String? { BraveLanguages { device }.searchLanguage(code) }
+        XCTAssertEqual(form("pt", "pt-PT"), "pt-pt")
+        XCTAssertEqual(form("pt", "en-US"), "pt-br")
+        XCTAssertEqual(form("zh", "zh-Hant-TW"), "zh-hant")
+        XCTAssertEqual(form("zh", "zh-HK"), "zh-hant")
+        XCTAssertEqual(form("zh", "zh-Hans-HK"), "zh-hans")
+        XCTAssertEqual(form("nn", "nb-NO"), "nb")
+        XCTAssertNil(form("fy", "en"))
+        XCTAssertEqual(BraveLanguages { "zh-TW" }.appText("zh")?.knowledgeGaps, "知識空白")
+        XCTAssertNil(BraveLanguages { "en" }.appText("fi"))
     }
 
     func testInStreamErrorAfterTextFailsWithMappedKind() async throws {

@@ -6,6 +6,7 @@ import UIKit
 /// the wordmark and tagline, "Try asking" suggestions, and the ask bar that starts a new thread.
 struct HomeScreen: View {
     @EnvironmentObject private var app: AppModel
+    @ObservedObject private var sharedQuestion = SharedQuestion.shared
 
     /// A fresh hand on each new Home, the same order while it lives.
     @State private var suggestions = HomeSuggestion.all.shuffled()
@@ -42,6 +43,7 @@ struct HomeScreen: View {
                 AskBar(
                     placeholder: "Ask anything…",
                     defaultMode: app.settings.defaultMode,
+                    shared: $sharedQuestion.text,
                     onSubmit: { query, mode, focus in ask(query, mode: mode, focus: focus) }
                 )
                 .padding(.horizontal, 12)

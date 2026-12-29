@@ -46,6 +46,7 @@ private enum Gate: Equatable {
 /// The tab shell inside one navigation stack: pushed screens cover the tab bar, as on Android.
 private struct SignedInShell: View {
     @EnvironmentObject private var app: AppModel
+    @ObservedObject private var sharedQuestion = SharedQuestion.shared
 
     var body: some View {
         NavigationStack(path: $app.path) {
@@ -73,6 +74,12 @@ private struct SignedInShell: View {
                 destination(route)
                     .tint(Palette.accent)
             }
+        }
+        // "Ask Search" lands in Home's ask field, whatever was open.
+        .onChange(of: sharedQuestion.text) { question in
+            guard question != nil else { return }
+            app.path = []
+            app.tab = .home
         }
     }
 

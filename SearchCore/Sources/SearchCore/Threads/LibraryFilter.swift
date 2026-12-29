@@ -31,14 +31,47 @@ public enum RecencyGroup: Int, CaseIterable, Sendable, Comparable {
 
 /// The Library's pure row logic: search over titles and questions, "Not saved" marking, previews.
 public enum LibraryFilter {
-    /// Whether `thread` matches the search field: `query` (trimmed, case-insensitive) occurs in its
-    /// title or in one of its questions. A blank query matches every thread.
-    public static func matches(_ thread: SearchThread, query: String) -> Bool {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if needle.isEmpty { return true }
+    /// How `thread` matches the search field.
+    public enum Match: Equatable, Sendable {
+        /// The title or a question has it, or the field is blank: the row shows its usual preview.
+        case row
+        /// Only an answer has it: the row shows the text around it.
+        case answer(excerpt: String)
+    }
+
+    /// Looks for `query` (trimmed, case-insensitive) in the thread's title, its questions and then
+    /// its answers, newest first; nil when nothing has it.
+    public static func match(_ thread: SearchThread, query: String) -> Match? {
+        let needle = query.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+        if needle.isEmpty || inTitleOrQuestions(thread, needle) { return .row }
+        return excerpt(thread, needle: needle).map { .answer(excerpt: $0) }
+    }
+
+    private static func inTitleOrQuestions(_ thread: SearchThread, _ needle: String) -> Bool {
         if title(thread).lowercased().contains(needle) { return true }
         // Kotlin matches the newline-joined search text, so a needle never spans two questions.
         return thread.turns.contains { $0.query.lowercased().contains(needle) }
+    }
+
+    private static let excerptLead = 16
+    private static let excerptTail = 200
+
+    /// The text around `needle` in the newest answer that has it, starting a little before it at a word.
+    private static func excerpt(_ thread: SearchThread, needle: String) -> String? {
+        let firstWord = needle.prefix { $0 != " " }
+        for turn in thread.turns.reversed() {
+            // Markdown is only taken out of answers that can match.
+            guard turn.answer.range(of: firstWord, options: .caseInsensitive) != nil else { continue }
+            let text = plainText(turn.answer, keepCode: true)
+            guard let found = text.range(of: needle, options: .caseInsensitive) else { continue }
+            var from = text.startIndex
+            if let lead = text.index(found.lowerBound, offsetBy: -excerptLead, limitedBy: text.startIndex), lead > text.startIndex {
+                from = text[lead..<found.lowerBound].firstIndex(of: " ").map { text.index(after: $0) } ?? found.lowerBound
+            }
+            let to = text.index(found.upperBound, offsetBy: excerptTail, limitedBy: text.endIndex) ?? text.endIndex
+            return (from > text.startIndex ? "…" : "") + trimEnd(String(text[from..<to])) + (to < text.endIndex ? "…" : "")
+        }
+        return nil
     }
 
     /// Whether any of the thread's turns is kept; a thread with none lives only until the app
@@ -74,8 +107,14 @@ public enum LibraryFilter {
     /// `[1, 2]`, `[^3]`, `[1](url)`, `【1】`), headings, quotes, list markers, tables and emphasis are
     /// removed; link text is kept; whitespace collapses. Capped at `maxLength` characters.
     public static func answerPreview(_ markdown: String, maxLength: Int = 280) -> String {
+        let text = plainText(markdown)
+        guard text.count > maxLength else { return text }
+        return trimEnd(String(text.prefix(maxLength))) + "…"
+    }
+
+    private static func plainText(_ markdown: String, keepCode: Bool = false) -> String {
         var text = markdown
-        text = ThreadExport.replacing(fencedCode, in: text) { _ in " " }
+        text = ThreadExport.replacing(keepCode ? fenceLine : fencedCode, in: text) { _ in " " }
         text = ThreadExport.replacing(image, in: text) { _ in "" }
         text = ThreadExport.replacing(linkedCitation, in: text) { _ in "" }
         text = ThreadExport.replacing(link, in: text) { $0[1] }
@@ -89,9 +128,7 @@ public enum LibraryFilter {
         text = text.replacingOccurrences(of: "|", with: " ").replacingOccurrences(of: "`", with: "")
         text = ThreadExport.replacing(strongOrStrike, in: text) { $0[2] }
         text = ThreadExport.replacing(emphasis, in: text) { $0[1] }
-        text = ThreadExport.trim(ThreadExport.replacing(whitespace, in: text) { _ in " " })
-        guard text.count > maxLength else { return text }
-        return trimEnd(String(text.prefix(maxLength))) + "…"
+        return ThreadExport.trim(ThreadExport.replacing(whitespace, in: text) { _ in " " })
     }
 
     private static func isBlank(_ s: String) -> Bool { s.allSatisfy(\.isWhitespace) }
@@ -106,6 +143,7 @@ public enum LibraryFilter {
     }
 
     private static let fencedCode = regex(#"```[\s\S]*?(?:```|$)"#)
+    private static let fenceLine = regex(#"^\s*(?:```|~~~).*$"#, multiline: true)
     private static let image = regex(#"!\[[^\]]*]\([^)]*\)"#)
     private static let linkedCitation = regex(#"\s*\[\^?\d+]\([^)]*\)"#)
     private static let link = regex(#"\[([^\]]+)]\([^)]*\)"#)

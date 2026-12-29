@@ -44,6 +44,26 @@ final class CitationsTests: XCTestCase {
         XCTAssertEqual(linkify("Intro [1]\n\n    code[2]\n"), "Intro \(cite(1))\n\n    code[2]\n")
     }
 
+    func testParagraphsInsideAListItemAreCitedAndItsCodeIsLeftAlone() {
+        XCTAssertEqual(linkify("1. Item [1]\n\n    More [2]\n"), "1. Item \(cite(1))\n\n    More \(cite(2))\n")
+        XCTAssertEqual(linkify("- Item\n\n      code[2]\n"), "- Item\n\n      code[2]\n")
+        XCTAssertEqual(linkify("- A\n    - B\n\n      More [3]\n"), "- A\n    - B\n\n      More \(cite(3))\n")
+        XCTAssertEqual(linkify("- Item\n\nOutside\n\n    code[2]\n"), "- Item\n\nOutside\n\n    code[2]\n")
+        XCTAssertEqual(linkify("-\tItem\n\n\tMore [2]\n\n\t\tcode[2]\n"), "-\tItem\n\n\tMore \(cite(2))\n\n\t\tcode[2]\n")
+    }
+
+    func testFencedCodeInsideAListItemIsLeftAlone() {
+        func text(_ first: String, _ second: String) -> String {
+            "1. Run \(first)\n\n    ```py\n    a[1]\n\n        b[2]\n    ```\n\n    Then \(second)\n"
+        }
+        XCTAssertEqual(linkify(text("[1]", "[2]")), text(cite(1), cite(2)))
+        XCTAssertEqual(linkify("- Run\n\n  ~~~\n  a[1]\n\n      b[2]"), "- Run\n\n  ~~~\n  a[1]\n\n      b[2]")
+        // The next item ends a fence that was never closed.
+        XCTAssertEqual(linkify("- Run\n\n  ~~~\n  a[1]\n- Next [2]"), "- Run\n\n  ~~~\n  a[1]\n- Next \(cite(2))")
+        let finished = "1. Run\n\n    ```py\n    first = xs[7]\n    ```\n"
+        XCTAssertEqual(Citations.displayable(finished, sourceCount: 2, streaming: false), finished)
+    }
+
     func testExistingLinksAreLeftAlone() {
         XCTAssertEqual(linkify("[1](https://a.example)"), "[1](https://a.example)")
         XCTAssertEqual(linkify("[see [1]](https://a.example) then [2]"), "[see [1]](https://a.example) then \(cite(2))")

@@ -293,6 +293,21 @@ final class ThreadEngineImplTests: XCTestCase {
         }
     }
 
+    func testRetryWithAPickedProviderAsksItAndLeavesTheActiveOneAlone() async throws {
+        let repo = MemoryRepository()
+        let backend = ScriptedBackend().then { emit in emit(.textDelta("One")) }.then { emit in emit(.textDelta("Two")) }
+        let engine = engine(repo, backend)
+        let id = try await engine.ask(threadId: nil, query: "First", mode: .search, focus: .web)
+        await settled(engine, id)
+        let first = try XCTUnwrap(repo.only(id))
+        await engine.retry(threadId: id, turnId: first.id, provider: .brave)
+        await settled(engine, id)
+        XCTAssertEqual(repo.only(id)?.provider, .brave)
+        XCTAssertEqual(repo.only(id)?.answer, "Two")
+        XCTAssertEqual(backend.requests.map(\.provider), [.exa, .brave])
+        XCTAssertEqual(active.value, .exa)
+    }
+
     func testRetryClearsTheTurnAndReRunsItWithTheTurnsBeforeItAsHistoryAndTheProviderActiveNow() async throws {
         let repo = MemoryRepository()
         let a = self.a
@@ -315,7 +330,7 @@ final class ThreadEngineImplTests: XCTestCase {
         XCTAssertEqual(failed.error, "No connection.")
 
         active.value = .parallel
-        await engine.retry(threadId: id, turnId: failed.id)
+        await engine.retry(threadId: id, turnId: failed.id, provider: nil)
         await settled(engine, id)
 
         let turn = try XCTUnwrap(repo.thread(id)?.turns[1])

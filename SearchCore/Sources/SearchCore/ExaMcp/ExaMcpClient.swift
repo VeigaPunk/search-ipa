@@ -38,7 +38,7 @@ typealias McpAccessTokens = @Sendable (_ rejected: String?) async throws -> Stri
 final class McpClient: @unchecked Sendable {
     static let protocolVersion = "2025-11-25"
     static let clientName = "searchapk"
-    static let clientVersion = "0.5.0"
+    static let clientVersion = "0.7.0"
     static let cancelReason = "The user stopped the answer or it ran out of time."
     static let cancelNoticeTimeout: UInt64 = 10_000_000_000
 
