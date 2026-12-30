@@ -47,21 +47,22 @@ public final class ThreadRepositoryImpl: ThreadRepository, @unchecked Sendable {
     private var settingsObserver: Task<Void, Never>?
 
     public convenience init(fileURL: URL, settings: SettingsRepository, now: @escaping @Sendable () -> Date) {
-        self.init(fileURL: fileURL, settings: settings, now: now, writeInterval: 0.4,
-                  readFile: { url in
-                      do {
-                          return try Data(contentsOf: url)
-                      } catch {
-                          // A new library, not an existing one we failed to read.
-                          if !FileManager.default.fileExists(atPath: url.path) { return nil }
-                          throw error
-                      }
-                  })
+        self.init(fileURL: fileURL, settings: settings, now: now, writeInterval: 0.4)
+    }
+
+    /// The bytes of the store, or nil for a new library, which is not an existing one that could not be read.
+    @Sendable static func readFromDisk(_ url: URL) throws -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch {
+            if !FileManager.default.fileExists(atPath: url.path) { return nil }
+            throw error
+        }
     }
 
     init(fileURL: URL, settings: SettingsRepository, now: @escaping @Sendable () -> Date,
          writeInterval: TimeInterval, streamingWriteInterval: TimeInterval = 2.5,
-         readFile: @escaping @Sendable (URL) throws -> Data?) {
+         readFile: @escaping @Sendable (URL) throws -> Data? = ThreadRepositoryImpl.readFromDisk) {
         self.fileURL = fileURL
         self.settings = settings
         self.now = now
