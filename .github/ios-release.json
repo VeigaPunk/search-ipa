@@ -1,9 +1,9 @@
 {
-  "tag": "v0.7.0",
-  "title": "Search 0.7.0",
+  "tag": "v0.7.1",
+  "title": "Search 0.7.1",
   "file": "search.ipa",
-  "run": 52384085960,
+  "run": 52832704988,
   "artifact": "search-ipa",
-  "sha256": "98c6b95f5bdd69c70d8c13c74a00963afb9c00d961e24527a13fca14a60db761",
-  "notes": "## iPhone\n\n`search.ipa` is the iPhone and iPad version, for iOS 16.0 or later. Install it with SideStore, AltStore or Sideloadly, which sign it with your own Apple ID; with a free Apple ID it has to be refreshed every 7 days. It was tested on the iPhone simulator, not yet on a real iPhone.\n\nSHA-256: `98c6b95f5bdd69c70d8c13c74a00963afb9c00d961e24527a13fca14a60db761`\n"
+  "sha256": "133123e4217f4505974cb8bbb9a275690458f5ad6e5211b0ff11fa02386af277",
+  "notes": "Search 0.7.1 is a round of fixes for the iPhone and iPad.\n\n- **Undo** after deleting a thread in the Library really brings it back.\n- Pasted text that ends with a new line stays in the field for you to check. Return still sends.\n- Follow-up questions to Exa with an API key no longer carry old citation numbers into the search.\n- The export sheet can be pulled up and scrolled, so every format can be reached at large text sizes.\n- Library rows dim when you press them, and their details wrap at larger text sizes.\n- The provider switcher, the Library's clear button and **Undo** are easier to hit.\n- VoiceOver reads the messages in Settings aloud and can dismiss them.\n\n`search.ipa` is the iPhone and iPad version, for iOS 16.0 or later. Install it with SideStore, AltStore or Sideloadly, which sign it with your own Apple ID; with a free Apple ID it has to be refreshed every 7 days. It was tested on the iPhone simulator, not yet on a real iPhone.\n\nSHA-256: `133123e4217f4505974cb8bbb9a275690458f5ad6e5211b0ff11fa02386af277`\n"
 }
