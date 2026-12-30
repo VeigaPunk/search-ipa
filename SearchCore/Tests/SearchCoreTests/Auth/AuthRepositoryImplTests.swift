@@ -414,6 +414,32 @@ final class AuthRepositoryImplTests: XCTestCase {
         XCTAssertEqual(pollTimes.values, [2_000, 4_000])
     }
 
+    func testLosingNetworkAfterTheBrowserOpensFailsWithTheNetworkErrorAfterFivePolls() async {
+        providers.deviceExpiresIn = 3_600
+        let repo = await repo()
+        let providers = self.providers
+        let presenter = AuthFakePresenter(onOpen: { _ in providers.offline = ["platform.parallel.ai"] })
+
+        let error = await authError { _ = try await repo.signInWithAccount(.parallel, presenter: presenter) }
+
+        XCTAssertEqual(error, SearchError(.network, "Couldn't reach Parallel. Check your connection and try again."))
+        XCTAssertEqual(providers.requests("platform.parallel.ai", "/getKeys/token").count, 5)
+        XCTAssertEqual(clock.elapsed, 10_000)
+        XCTAssertNil(repo.deviceSignIn.value)
+        XCTAssertEqual(repo.state.value, .signedOut)
+    }
+
+    func testNonConsecutiveNetworkFailuresWhilePollingAreRetried() async throws {
+        let offline: @Sendable () throws -> HTTPResponse = { throw SearchError(.network, "The network connection was lost.") }
+        devicePolls([offline, offline, offline, offline, { authPending() }, offline, offline, offline, offline, { try authApproved() }])
+        let repo = await repo()
+
+        let session = try await repo.signInWithAccount(.parallel, presenter: AuthFakePresenter())
+
+        XCTAssertEqual(session.provider, .parallel)
+        XCTAssertEqual(pollTimes.values, [2_000, 4_000, 6_000, 8_000, 10_000, 12_000, 14_000, 16_000, 18_000, 20_000])
+    }
+
     func testACodeNobodyApprovesExpires() async {
         providers.deviceExpiresIn = 10
         devicePolls([{ authPending() }])

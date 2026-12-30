@@ -249,6 +249,11 @@ struct SettingsScreen: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityIdentifier("settings-notice")
                 .onTapGesture { withAnimation { self.notice = nil } }
+                .onAppear { UIAccessibility.post(notification: .announcement, argument: notice) }
+                .onChange(of: self.notice) { message in
+                    if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+                }
+                .accessibilityAction(named: "Dismiss message") { withAnimation { self.notice = nil } }
         }
     }
 

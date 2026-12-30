@@ -48,27 +48,30 @@ struct ThreadExportSheet: View {
                     .padding(.horizontal, 24)
                     .padding(.bottom, 12)
             }
-            ForEach(Array(ThreadExportFormat.allCases.enumerated()), id: \.element) { index, format in
-                if index > 0 { Rectangle().fill(Palette.border).frame(height: 0.5) }
-                Button {
-                    onSelect(format)
-                } label: {
-                    Text(format.label)
-                        .font(.bodyL)
-                        .foregroundStyle(Palette.textPrimary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 16)
-                        .contentShape(Rectangle())
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(ThreadExportFormat.allCases.enumerated()), id: \.element) { index, format in
+                        if index > 0 { Rectangle().fill(Palette.border).frame(height: 0.5) }
+                        Button {
+                            onSelect(format)
+                        } label: {
+                            Text(format.label)
+                                .font(.bodyL)
+                                .foregroundStyle(Palette.textPrimary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 16)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("export-\(format.rawValue)")
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("export-\(format.rawValue)")
             }
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.surfaceRaised.ignoresSafeArea())
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("export-sheet")

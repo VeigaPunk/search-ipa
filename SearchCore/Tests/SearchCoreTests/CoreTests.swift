@@ -37,6 +37,15 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(JSON.parse(body.text), body)
     }
 
+    func testJSONIntTruncatesAndReturnsNilOutOfRange() {
+        XCTAssertEqual(JSON.number(401.9).int, 401)
+        XCTAssertEqual(JSON.number(-401.9).int, -401)
+        XCTAssertEqual(JSON.number(Double(Int.min)).int, Int.min)
+        for bad in [1e20, -1e20, Double(Int.max), Double.infinity, -Double.infinity, Double.nan] {
+            XCTAssertNil(JSON.number(bad).int, "\(bad)")
+        }
+    }
+
     func testRoutingPicksBackendByCredential() async throws {
         struct Named: SearchBackend {
             let name: String

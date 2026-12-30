@@ -99,7 +99,13 @@ public protocol ThreadRepository: AnyObject, Sendable {
     func thread(_ id: String) -> SearchThread?
     func upsert(_ thread: SearchThread) async
     func delete(_ id: String) async
+    /// Undoes `delete` for `thread`: clears its deleted mark and puts it back in memory and in the
+    /// next save. Later `upsert`s for its id apply again.
+    func restore(_ thread: SearchThread) async
     func clear() async
+    /// Writes what is in memory now instead of with the next save. False when it could not be written.
+    @discardableResult
+    func flush() async -> Bool
 }
 
 /// Runs questions outside any screen so answers keep streaming when the screen changes.

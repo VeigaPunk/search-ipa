@@ -70,7 +70,7 @@ struct LibraryScreen: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 17))
                         .foregroundStyle(Palette.textMuted)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -85,13 +85,18 @@ struct LibraryScreen: View {
 
     @ViewBuilder
     private func content(now: Date) -> some View {
-        let sections = LibrarySection.build(library.threads, query: query, now: now)
+        // Off the Library tab, streaming answers still update `library.threads`; skip the search
+        // and sort until Library is the active tab.
+        let active = app.tab == .library
+        let sections = active ? LibrarySection.build(library.threads, query: query, now: now) : []
         if library.threads.isEmpty {
             LibraryEmptyNotice(
                 symbol: "books.vertical",
                 title: "Your library is empty",
                 message: "Ask your first question on Home. Threads with saved answers stay here so you can pick them up later."
             )
+        } else if !active {
+            EmptyView()
         } else if sections.isEmpty {
             LibraryEmptyNotice(
                 symbol: "magnifyingglass",
@@ -167,7 +172,7 @@ struct LibraryScreen: View {
                     if turn.status == .streaming { turn.status = .stopped }
                     return turn
                 }
-                Task { await container.threads.upsert(restored) }
+                Task { await container.threads.restore(restored) }
             }
         }
     }
@@ -217,61 +222,31 @@ private struct LibraryRow: View {
         let preview = excerpt ?? LibraryFilter.preview(thread)
         let sourceCount = LibraryFilter.sourceCount(thread)
         let provider = thread.turns.last { !$0.answer.isEmpty }?.provider ?? thread.turns.last?.provider
-        VStack(alignment: .leading, spacing: 0) {
-            Text(LibraryFilter.title(thread))
-                .font(.titleM)
-                .foregroundStyle(Palette.textPrimary)
-                .lineLimit(2)
-            if !preview.isEmpty {
-                Text(preview)
-                    .font(.bodyM)
-                    .foregroundStyle(Palette.textMuted)
-                    .lineLimit(1)
-                    .padding(.top, 4)
-            }
-            HStack(spacing: 12) {
-                HStack(spacing: 0) {
-                    if LibraryFilter.isStreaming(thread) {
-                        LibraryStreamingDot()
-                            .padding(.trailing, 6)
-                        Text("Answering")
-                            .foregroundStyle(Palette.accent)
-                        Text("  ·  ")
-                    }
-                    Text(relativeTime(thread.updatedAt, now: now))
-                }
-                if sourceCount > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "link")
-                            .font(.system(size: 11))
-                            .accessibilityHidden(true)
-                        Text(sourceCount == 1 ? "1 source" : "\(sourceCount) sources")
-                    }
-                }
-                if let provider {
-                    Text(provider.label)
-                }
-                if !saved {
-                    Text("Not saved")
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(LibraryFilter.title(thread))
+                    .font(.titleM)
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(2)
+                if !preview.isEmpty {
+                    Text(preview)
+                        .font(.bodyM)
                         .foregroundStyle(Palette.textMuted)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .overlay(Capsule().stroke(Palette.border, lineWidth: 1))
-                        .accessibilityIdentifier("not-saved")
+                        .lineLimit(1)
+                        .padding(.top, 4)
                 }
+                metadata(sourceCount: sourceCount, provider: provider)
+                    .font(.caption)
+                    .foregroundStyle(Palette.textSubtle)
+                    .padding(.top, 8)
             }
-            .font(.caption)
-            .foregroundStyle(Palette.textSubtle)
-            .lineLimit(1)
-            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onOpen)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isButton)
+        .buttonStyle(ShellPressStyle())
+        .accessibilityElement(children: .combine)
         .accessibilityAction(named: "Delete", onDelete)
         .accessibilityIdentifier("library-row-\(thread.id)")
         .contextMenu {
@@ -286,6 +261,55 @@ private struct LibraryRow: View {
             Button(role: .destructive, action: onDelete) {
                 Label("Delete", systemImage: "trash")
             }
+        }
+    }
+
+    /// Time, source count and provider form one text that wraps together; the streaming status and
+    /// the "Not saved" badge keep their own size instead of squeezing it into ellipses.
+    private func metadata(sourceCount: Int, provider: Provider?) -> some View {
+        var details = Text(relativeTime(thread.updatedAt, now: now))
+        if sourceCount > 0 {
+            let countLabel = sourceCount == 1 ? "1 source" : "\(sourceCount) sources"
+            details = details + Text("  ·  ") + Text(Image(systemName: "link")) + Text(" ") + Text(countLabel)
+        }
+        if let provider {
+            details = details + Text("  ·  ") + Text(provider.label)
+        }
+        let streaming = HStack(spacing: 6) {
+            LibraryStreamingDot()
+            Text("Answering")
+                .foregroundStyle(Palette.accent)
+        }
+        let badge = Text("Not saved")
+            .foregroundStyle(Palette.textMuted)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .overlay(Capsule().stroke(Palette.border, lineWidth: 1))
+            .accessibilityIdentifier("not-saved")
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                if LibraryFilter.isStreaming(thread) { streaming }
+                details.lineLimit(1)
+                if !saved { badge }
+            }
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if LibraryFilter.isStreaming(thread) { streaming }
+                    details
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+                if !saved { badge }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                if LibraryFilter.isStreaming(thread) { streaming }
+                details.fixedSize(horizontal: false, vertical: true)
+                if !saved { badge }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

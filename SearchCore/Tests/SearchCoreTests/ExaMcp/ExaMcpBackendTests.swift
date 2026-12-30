@@ -368,6 +368,15 @@ final class ExaMcpBackendTests: XCTestCase {
         XCTAssertEqual(failure, SearchError(.unknown, "Exa couldn't handle the request: Unknown tool: agent_run."))
     }
 
+    func testJsonRpcErrorWithHugeCodeDoesNotCrash() async throws {
+        try scriptSearch()
+        let server = self.server!
+        server.onTool(McpToolNames.agentRun) { server.error($0, #"{"code":1e20,"message":"Upstream error"}"#) }
+
+        let failure = await error { _ = try await collect(self.backend().ask(self.question)) }
+        XCTAssertEqual(failure, SearchError(.unknown, "Exa couldn't handle the request: Upstream error."))
+    }
+
     func testUnauthorizedRetriesOnceWithAReplacementToken() async throws {
         let refused = try Self.status401()
         server.intercept = { rpc in rpc.header("Authorization") == "Bearer token-1" ? refused : nil }

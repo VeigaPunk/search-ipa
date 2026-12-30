@@ -1,10 +1,13 @@
 import Foundation
 
+/// Starts a background assertion and returns a closure that ends it. `onExpire` runs when the system revokes the time.
+public typealias BackgroundAssertion = @Sendable (_ onExpire: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)
+
 /// Runs answers in unstructured tasks so they keep streaming when the screen changes.
 ///
 /// Each running turn has one task per thread. Backend events are applied to a local buffer; a
 /// writer persists the buffer at most every `flushInterval`, so a stream of tiny text deltas costs
-/// ~12 state updates per second while no text is lost: the final state is always written when the
+/// ~5 state updates per second while no text is lost: the final state is always written when the
 /// turn ends (complete, failed or stopped).
 public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
     static let genericError = "Something went wrong while answering. Try again."
@@ -17,6 +20,7 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
     /// The language the answer to a question should be written in, given the thread's earlier turns.
     private let answerLanguage: @Sendable (String, [Turn]) -> AnswerLanguage
     private let flushInterval: UInt64
+    private let backgroundAssertion: BackgroundAssertion
     /// How often a running answer checks that its thread still exists.
     private let deletionCheckInterval: UInt64 = 100_000_000
 
@@ -39,21 +43,24 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
     public convenience init(threads: ThreadRepository, backend: SearchBackend,
                             now: @escaping @Sendable () -> Date,
                             activeProvider: @escaping @Sendable () async -> Provider?,
-                            answerLanguage: @escaping @Sendable (String, [Turn]) -> AnswerLanguage) {
+                            answerLanguage: @escaping @Sendable (String, [Turn]) -> AnswerLanguage,
+                            backgroundAssertion: @escaping BackgroundAssertion = { _ in {} }) {
         self.init(threads: threads, backend: backend, now: now, activeProvider: activeProvider,
-                  answerLanguage: answerLanguage, flushInterval: 0.08)
+                  answerLanguage: answerLanguage, flushInterval: 0.2, backgroundAssertion: backgroundAssertion)
     }
 
     init(threads: ThreadRepository, backend: SearchBackend, now: @escaping @Sendable () -> Date,
          activeProvider: @escaping @Sendable () async -> Provider?,
          answerLanguage: @escaping @Sendable (String, [Turn]) -> AnswerLanguage = { _, _ in .english },
-         flushInterval: TimeInterval) {
+         flushInterval: TimeInterval,
+         backgroundAssertion: @escaping BackgroundAssertion = { _ in {} }) {
         self.threads = threads
         self.backend = backend
         self.now = now
         self.activeProvider = activeProvider
         self.answerLanguage = answerLanguage
         self.flushInterval = UInt64(flushInterval * 1_000_000_000)
+        self.backgroundAssertion = backgroundAssertion
     }
 
     // MARK: ThreadEngine
@@ -150,6 +157,8 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
     }
 
     private func execute(threadId: String, turn: Turn, history: [Turn], owner: UUID) async {
+        let expiration = BackgroundExpiration()
+        let endBackground = backgroundAssertion { expiration.expire() }
         let buffer = TurnBuffer(turn)
         let request = AskRequest(query: turn.query, history: history, mode: turn.mode, focus: turn.focus, provider: turn.provider,
                                  language: answerLanguage(turn.query, history))
@@ -164,6 +173,8 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
                 group.addTask {
                     for try await event in backend.ask(request) { buffer.apply(event) }
                 }
+                // Revoked background time ends the turn like a stop, keeping what has streamed so far.
+                group.addTask { try await expiration.wait() }
                 // Deleting the thread ends its answer even without stop(): no more network, no more writes.
                 group.addTask { [self] in
                     while true {
@@ -195,6 +206,9 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
             }
         }
         await persist(threadId: threadId, turn: final, owner: owner)
+        // iOS may stop the app as soon as the background time ends, so the answer goes to disk first.
+        await threads.flush()
+        endBackground()
     }
 
     /// Replaces the turn in its thread. False when the thread was deleted meanwhile or another run owns the turn.
@@ -236,6 +250,40 @@ public final class ThreadEngineImpl: ThreadEngine, @unchecked Sendable {
 }
 
 private struct ThreadDeleted: Error {}
+
+/// Resumes a waiting task once when the background assertion expires or the group is cancelled.
+private final class BackgroundExpiration: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var done = false
+
+    func expire() {
+        lock.lock()
+        guard !done else { lock.unlock(); return }
+        done = true
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume(throwing: CancellationError())
+    }
+
+    func wait() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                if done || Task.isCancelled {
+                    lock.unlock()
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    self.continuation = continuation
+                    lock.unlock()
+                }
+            }
+        } onCancel: {
+            expire()
+        }
+    }
+}
 
 /// Accumulates backend events for one turn. Text deltas are appended to a buffer and only folded into
 /// the turn when a snapshot is taken, so a long answer is not copied on every delta.

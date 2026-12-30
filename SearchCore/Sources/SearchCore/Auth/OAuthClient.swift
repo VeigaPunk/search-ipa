@@ -197,14 +197,16 @@ struct OAuthClient: Sendable {
               let userCode = Self.string(body, "user_code"),
               let verificationURI = trustedURL(body, "verification_uri"),
               let expiresIn = Self.int64(body, "expires_in"), expiresIn > 0 else { throw unexpectedResponse(config) }
+        // RFC 8628 §3.2: five seconds when the server does not say. Cap both values so a bad
+        // server answer cannot keep the flow waiting (or between polls) for hours.
+        let interval = Self.int64(body, "interval").flatMap { $0 > 0 ? $0 : nil } ?? 5
         return DeviceAuthorization(
             deviceCode: deviceCode,
             userCode: userCode,
             verificationURI: verificationURI,
             verificationURIComplete: trustedURL(body, "verification_uri_complete"),
-            expiresIn: expiresIn,
-            // RFC 8628 §3.2: five seconds when the server does not say.
-            interval: Self.int64(body, "interval").flatMap { $0 > 0 ? $0 : nil } ?? 5
+            expiresIn: min(expiresIn, 900),
+            interval: min(interval, 60)
         )
     }
 

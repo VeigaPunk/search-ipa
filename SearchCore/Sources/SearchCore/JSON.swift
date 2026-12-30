@@ -83,7 +83,7 @@ public enum JSON: Equatable, Sendable, Hashable, Codable,
 
     public var string: String? { if case let .string(s) = self { return s }; return nil }
     public var double: Double? { if case let .number(d) = self { return d }; return nil }
-    public var int: Int? { double.map { Int($0) } }
+    public var int: Int? { double.flatMap { $0.isFinite ? Int(exactly: $0.rounded(.towardZero)) : nil } }
     public var bool: Bool? { if case let .bool(b) = self { return b }; return nil }
     public var array: [JSON]? { if case let .array(a) = self { return a }; return nil }
     public var object: [String: JSON]? { if case let .object(o) = self { return o }; return nil }
