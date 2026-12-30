@@ -27,18 +27,27 @@ struct HomeScreen: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 header
-                hero
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                if !keyboardVisible {
-                    suggestionList(count: geometry.size.height < 560 ? 3 : 4)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .layoutPriority(1)
+                GeometryReader { middle in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            hero
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .clipped()
+                            if !keyboardVisible {
+                                suggestionList(count: geometry.size.height < 560 ? 3 : 4)
+                                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                            }
+                        }
+                        .frame(minHeight: middle.size.height)
+                    }
                 }
                 if let error {
                     ErrorNotice(message: error, actionLabel: "Retry", onAction: retry)
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
                         .transition(.opacity)
+                        .layoutPriority(1)
                 }
                 AskBar(
                     placeholder: "Ask anything…",
@@ -49,6 +58,7 @@ struct HomeScreen: View {
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
                 .padding(.bottom, 12)
+                .layoutPriority(1)
             }
             .animation(.easeInOut(duration: 0.2), value: keyboardVisible)
             .animation(.easeInOut(duration: 0.2), value: error)

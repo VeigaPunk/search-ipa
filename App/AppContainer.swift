@@ -1,5 +1,6 @@
 import Foundation
 import SearchCore
+import UIKit
 
 /// Manual dependency graph: one instance per process.
 final class AppContainer {
@@ -58,7 +59,8 @@ final class AppContainer {
         engine = ThreadEngineImpl(
             threads: threads, backend: backend, now: now,
             activeProvider: { [weak auth] in auth?.state.value.activeProvider },
-            answerLanguage: { query, history in resolver.resolve(query, history: history) }
+            answerLanguage: { query, history in resolver.resolve(query, history: history) },
+            backgroundAssertion: { onExpire in BackgroundTaskAssertion().begin(onExpire: onExpire) }
         )
         let web = WebSignInPresenter()
         if let fixtureRouting {
@@ -82,6 +84,53 @@ final class AppContainer {
     private static func argument(_ name: String, in arguments: [String]) -> String? {
         guard let index = arguments.firstIndex(of: name), arguments.indices.contains(index + 1) else { return nil }
         return arguments[index + 1]
+    }
+}
+
+/// One UIApplication background task for a running answer. `endBackgroundTask` is called once,
+/// either when the answer finishes or from the expiration handler; UIApplication is only touched
+/// on the main thread.
+private final class BackgroundTaskAssertion: @unchecked Sendable {
+    private let lock = NSLock()
+    private var identifier: UIBackgroundTaskIdentifier?
+    private var ended = false
+
+    func begin(onExpire: @escaping @Sendable () -> Void) -> @Sendable () -> Void {
+        DispatchQueue.main.async { [self] in
+            let id = UIApplication.shared.beginBackgroundTask(withName: "Answer") { [self] in
+                onExpire()
+                // The engine ends the task itself once the partial answer is saved. This is for when it can't:
+                // iOS closes an app that keeps a task much longer.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in end() }
+            }
+            lock.lock()
+            if ended {
+                lock.unlock()
+                endOnMain(id)
+            } else {
+                identifier = id
+                lock.unlock()
+            }
+        }
+        return { [self] in end() }
+    }
+
+    private func end() {
+        lock.lock()
+        guard !ended else { lock.unlock(); return }
+        ended = true
+        let id = identifier
+        identifier = nil
+        lock.unlock()
+        if let id { endOnMain(id) }
+    }
+
+    private func endOnMain(_ id: UIBackgroundTaskIdentifier) {
+        if Thread.isMainThread {
+            UIApplication.shared.endBackgroundTask(id)
+        } else {
+            DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(id) }
+        }
     }
 }
 

@@ -108,6 +108,8 @@ final class ExaApiBackendTests: XCTestCase {
             (#"{"code":500,"message":"Upstream model failed..."}"#, SearchError(.server, "Exa couldn't finish this answer: Upstream model failed.")),
             (#"{"code":503}"#, SearchError(.server, "Exa had a server error. Try again in a moment.")),
             (#"{"code":400,"message":"  "}"#, SearchError(.unknown, "Exa couldn't finish this answer.")),
+            (#"{"code":1e20,"message":"Upstream error"}"#, SearchError(.unknown, "Exa couldn't finish this answer: Upstream error.")),
+            (#"{"code":-9.3e18,"message":"Upstream error"}"#, SearchError(.unknown, "Exa couldn't finish this answer: Upstream error.")),
         ]
         for (error, expected) in cases {
             let chunk = #"{"tag":"ERROR","payload":{"error":"# + error + #","requestId":"r"}}"#
@@ -251,6 +253,18 @@ final class ExaApiBackendTests: XCTestCase {
         XCTAssertEqual(query, "What is Exa?\n\nEarlier in this conversation, for context (oldest first):\n\nQ: question two\nA: answer two\n\n"
             + "Q: question three\nA: " + String(repeating: "a", count: 500) + "…\n\n"
             + "Q: question four\nA: answer four")
+
+        var cited = turn(5, "cited question",
+                         "First [1] and both [1, 2]. Read [link](https://example.com/1) and `arr[1]` [2].")
+        cited.sources = [
+            Source(url: "https://one.example", title: "One"),
+            Source(url: "https://two.example", title: "Two"),
+        ]
+        let citedTransport = FakeTransport(responses: [sse(dataLines(textChunk("ok"))), httpError(500)])
+        _ = try await collect(backend(citedTransport).ask(askRequest(history: [cited])))
+        let citedQuery = try XCTUnwrap(citedTransport.requests[0].jsonBody?["query"]?.string)
+        XCTAssertEqual(citedQuery, "What is Exa?\n\nEarlier in this conversation, for context (oldest first):\n\n"
+            + "Q: cited question\nA: First and both. Read [link](https://example.com/1) and `arr[1]`.")
     }
 
     func testHistoryDropsOldestTurnsThatDoNotFitTheQueryBudget() async throws {

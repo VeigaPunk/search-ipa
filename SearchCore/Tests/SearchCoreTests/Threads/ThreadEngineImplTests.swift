@@ -9,16 +9,36 @@ private final class MemoryRepository: ThreadRepository, @unchecked Sendable {
     private var deleted = Set<String>()
     private var _upserts: [SearchThread] = []
     private var _resurrections: [SearchThread] = []
+    private var _flushed: [SearchThread] = []
 
     var upserts: [SearchThread] { lock.lock(); defer { lock.unlock() }; return _upserts }
     var resurrections: [SearchThread] { lock.lock(); defer { lock.unlock() }; return _resurrections }
+    /// What was in memory at the last flush.
+    var flushed: [SearchThread] { lock.lock(); defer { lock.unlock() }; return _flushed }
 
     func load() async {}
     func thread(_ id: String) -> SearchThread? { threads.value.first { $0.id == id } }
 
     func upsert(_ thread: SearchThread) async { record(thread) }
     func delete(_ id: String) async { remove(id) }
+    func restore(_ thread: SearchThread) async {
+        lock.lock()
+        deleted.remove(thread.id)
+        lock.unlock()
+        threads.update { list in
+            list.removeAll { $0.id == thread.id }
+            list.append(thread)
+            list.sort { $0.updatedAt > $1.updatedAt }
+        }
+    }
     func clear() async { for thread in threads.value { remove(thread.id) } }
+    func flush() async -> Bool { keep(threads.value); return true }
+
+    private func keep(_ threads: [SearchThread]) {
+        lock.lock()
+        _flushed = threads
+        lock.unlock()
+    }
 
     private func record(_ thread: SearchThread) {
         lock.lock()
@@ -93,6 +113,40 @@ private final class ActiveProvider: @unchecked Sendable {
     var value: Provider? {
         get { lock.lock(); defer { lock.unlock() }; return _value }
         set { lock.lock(); _value = newValue; lock.unlock() }
+    }
+}
+
+private final class BackgroundSpy: @unchecked Sendable {
+    private let lock = NSLock()
+    private var onExpire: (@Sendable () -> Void)?
+    /// Called when the background time is given back.
+    private let atEnd: @Sendable () -> Void
+    private var _starts = 0
+    private var _endCalls = 0
+
+    var starts: Int { lock.lock(); defer { lock.unlock() }; return _starts }
+    var endCalls: Int { lock.lock(); defer { lock.unlock() }; return _endCalls }
+
+    init(atEnd: @escaping @Sendable () -> Void = {}) { self.atEnd = atEnd }
+
+    func begin(_ expire: @escaping @Sendable () -> Void) -> @Sendable () -> Void {
+        lock.lock()
+        _starts += 1
+        onExpire = expire
+        lock.unlock()
+        return { [self] in
+            atEnd()
+            lock.lock()
+            _endCalls += 1
+            lock.unlock()
+        }
+    }
+
+    func expire() {
+        lock.lock()
+        let expire = onExpire
+        lock.unlock()
+        expire?()
     }
 }
 
@@ -390,5 +444,50 @@ final class ThreadEngineImplTests: XCTestCase {
 
         XCTAssertNil(repo.thread(id))
         XCTAssertEqual(repo.resurrections, [])
+    }
+
+    func testBackgroundAssertionEndsOnceOnNormalCompletion() async throws {
+        let repo = MemoryRepository()
+        let spy = BackgroundSpy { XCTAssertEqual(repo.flushed.first?.turns.first?.status, .complete, "saved before the time is given back") }
+        let backend = ScriptedBackend().then { emit in emit(.textDelta("Done")) }
+        let active = self.active
+        let engine = ThreadEngineImpl(threads: repo, backend: backend, now: { Date() },
+                                      activeProvider: { active.value }, flushInterval: 0.02,
+                                      backgroundAssertion: { spy.begin($0) })
+        let id = try await engine.ask(threadId: nil, query: "q", mode: .research, focus: .web)
+        await settled(engine, id)
+        await eventually { spy.endCalls == 1 }
+
+        XCTAssertEqual(spy.starts, 1)
+        XCTAssertEqual(spy.endCalls, 1)
+        spy.expire()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(spy.endCalls, 1)
+        XCTAssertEqual(repo.only(id)?.status, .complete)
+        XCTAssertEqual(repo.only(id)?.answer, "Done")
+    }
+
+    func testBackgroundAssertionExpirationSavesPartialTextAsStopped() async throws {
+        let repo = MemoryRepository()
+        let spy = BackgroundSpy { XCTAssertEqual(repo.flushed.first?.turns.first?.status, .stopped, "saved before the time is given back") }
+        let backend = ScriptedBackend().then { emit in
+            emit(.textDelta("Half an ans"))
+            try await awaitCancellation()
+        }
+        let active = self.active
+        let engine = ThreadEngineImpl(threads: repo, backend: backend, now: { Date() },
+                                      activeProvider: { active.value }, flushInterval: 0.02,
+                                      backgroundAssertion: { spy.begin($0) })
+        let id = try await engine.ask(threadId: nil, query: "q", mode: .research, focus: .web)
+        await eventually { repo.only(id)?.answer == "Half an ans" && spy.starts == 1 }
+        spy.expire()
+        await settled(engine, id)
+        await eventually { backend.ended == 1 }
+
+        let turn = try XCTUnwrap(repo.only(id))
+        XCTAssertEqual(turn.status, .stopped)
+        XCTAssertEqual(turn.answer, "Half an ans")
+        XCTAssertNil(turn.error)
+        XCTAssertEqual(spy.endCalls, 1)
     }
 }

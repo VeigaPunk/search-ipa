@@ -44,8 +44,8 @@ struct ProviderPill: View {
             .padding(.trailing, 10)
             .frame(minHeight: 36)
             .overlay(Capsule().strokeBorder(Palette.border, lineWidth: 1))
-            .contentShape(Capsule())
             .padding(.vertical, 4)
+            .contentShape(Capsule())
         }
         .buttonStyle(ShellPressStyle())
         .accessibilityLabel("Searching with \(provider.label)")

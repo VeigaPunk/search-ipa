@@ -131,6 +131,35 @@ final class ThreadRepositoryImplTests: XCTestCase {
         }
     }
 
+    func testStreamingUpsertsAreCoalescedWhileTurnEndWritesAtOnce() async throws {
+        let repo = ThreadRepositoryImpl(
+            fileURL: file,
+            settings: MemorySettings(),
+            now: { fixedNow },
+            writeInterval: 0.01,
+            streamingWriteInterval: 5
+        )
+        await repo.load()
+
+        await repo.upsert(makeThread("a", updatedAt: 1, makeTurn("a1", status: .streaming, answer: "start")))
+        await eventually {
+            (try? JSONDecoder().decode(StoredStore.self, from: Data(contentsOf: self.file)))?.threads.first?.turns.first?.answer == "start"
+        }
+
+        // Streaming chunks keep flowing without rewriting the store on every tick.
+        for i in 2...10 {
+            await repo.upsert(makeThread("a", updatedAt: Int64(i), makeTurn("a1", status: .streaming, answer: "chunk \(i)")))
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual((try? JSONDecoder().decode(StoredStore.self, from: Data(contentsOf: file)))?.threads.first?.turns.first?.answer, "start")
+
+        // The finished turn lands promptly even though the streaming cadence is five seconds.
+        await repo.upsert(makeThread("a", updatedAt: 11, makeTurn("a1", status: .complete, answer: "final")))
+        await eventually(timeout: 1) {
+            (try? JSONDecoder().decode(StoredStore.self, from: Data(contentsOf: self.file)))?.threads.first?.turns.first?.answer == "final"
+        }
+    }
+
     func testADeletedThreadStaysDeletedEvenIfALateWriteArrives() async throws {
         let repo = await loaded()
         let a = makeThread("a", updatedAt: 1, makeTurn("a1"))
@@ -140,6 +169,31 @@ final class ThreadRepositoryImplTests: XCTestCase {
         XCTAssertTrue(repo.threads.value.isEmpty)
         await repo.flush()
         XCTAssertEqual(try storedTurnIds(), [:])
+    }
+
+    func testRestoreAfterDeleteSurvivesSaveAndLoad() async throws {
+        let repo = await loaded()
+        let a = makeThread("a", updatedAt: 1, makeTurn("a1"))
+        await repo.upsert(a)
+        await repo.flush()
+        await repo.delete("a")
+        await repo.flush()
+        XCTAssertTrue(repo.threads.value.isEmpty)
+        XCTAssertEqual(try storedTurnIds(), [:])
+
+        await repo.restore(a)
+        XCTAssertEqual(repo.threads.value, [a])
+        await repo.flush()
+        XCTAssertEqual(try storedTurnIds(), ["a": ["a1"]])
+
+        let reopened = await loaded()
+        XCTAssertEqual(reopened.threads.value, [a])
+        XCTAssertEqual(reopened.thread("a"), a)
+
+        // Restoring cleared the deleted mark: a later write of the thread applies again.
+        let updated = makeThread("a", updatedAt: 2, makeTurn("a2"))
+        await repo.upsert(updated)
+        XCTAssertEqual(repo.thread("a"), updated)
     }
 
     func testClearRemovesEverythingFromMemoryAndDisk() async throws {

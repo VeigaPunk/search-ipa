@@ -278,7 +278,7 @@ public final class ExaApiBackend: SearchBackend, Sendable {
 
     private func errorChunkFailure(_ chunk: JSON) -> SearchError {
         let error = chunk["payload"]?["error"]
-        let code = error?["code"]?.double.flatMap { $0.rounded() == $0 ? Int($0) : nil }
+        let code = error?["code"]?.double.flatMap { $0.isFinite ? Int(exactly: $0.rounded(.towardZero)) : nil }
         let message = error?["message"]?.string
             .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)) }
             .flatMap { $0.isEmpty ? nil : $0 }
@@ -350,7 +350,8 @@ public final class ExaApiBackend: SearchBackend, Sendable {
         var sections: [String] = []
         for turn in request.history(for: .exa).suffix(3).reversed() {
             var section = "Q: " + turn.query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let answer = turn.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let answer = HistoryCitations.strip(turn.answer, sourceCount: turn.sources.count)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             if answerCharacters > 0, !answer.isEmpty {
                 section += "\nA: " + answer.prefix(answerCharacters)
                 if answer.count > answerCharacters { section += "…" }

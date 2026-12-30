@@ -4,8 +4,9 @@ import Foundation
 /// file, `{"version":1,"threads":[…]}`.
 ///
 /// Writes are coalesced: a mutation updates memory at once and wakes a writer that saves the latest
-/// snapshot, then waits `writeInterval` before saving again, so a streaming answer costs a few writes
-/// per second at most and the last change is always written. Each save replaces the file atomically.
+/// snapshot. While a turn streams, saves are spaced `streamingWriteInterval` apart; the end of a turn
+/// or any other change wakes the writer sooner, so the last change is always written. Each save
+/// replaces the file atomically.
 ///
 /// Only kept turns (`AppSettings.savesHistory`, read at write time) are written: a thread is stored
 /// with its kept turns and left out when it has none, while memory keeps every turn for the session.
@@ -22,6 +23,7 @@ public final class ThreadRepositoryImpl: ThreadRepository, @unchecked Sendable {
     private let settings: SettingsRepository
     private let now: @Sendable () -> Date
     private let writeInterval: UInt64
+    private let streamingWriteInterval: UInt64
     private let readFile: @Sendable (URL) throws -> Data?
 
     /// Serialises loading and saving.
@@ -35,28 +37,37 @@ public final class ThreadRepositoryImpl: ThreadRepository, @unchecked Sendable {
     /// What the file holds now, as written or read; nil when unknown (the next save writes).
     private var onDisk: [SearchThread]?
     private var dirty = false
+    private var immediateDirty = false
+    private var waitingLong = false
     private var writerRunning = false
+    private var writerWaiter: CheckedContinuation<Void, Never>?
+    /// Counts the writer's waits, so that a late timer never ends the wait after its own.
+    private var waitNumber = 0
+    private var waitOver = false
     private var settingsObserver: Task<Void, Never>?
 
     public convenience init(fileURL: URL, settings: SettingsRepository, now: @escaping @Sendable () -> Date) {
-        self.init(fileURL: fileURL, settings: settings, now: now, writeInterval: 0.4,
-                  readFile: { url in
-                      do {
-                          return try Data(contentsOf: url)
-                      } catch {
-                          // A new library, not an existing one we failed to read.
-                          if !FileManager.default.fileExists(atPath: url.path) { return nil }
-                          throw error
-                      }
-                  })
+        self.init(fileURL: fileURL, settings: settings, now: now, writeInterval: 0.4)
+    }
+
+    /// The bytes of the store, or nil for a new library, which is not an existing one that could not be read.
+    @Sendable static func readFromDisk(_ url: URL) throws -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch {
+            if !FileManager.default.fileExists(atPath: url.path) { return nil }
+            throw error
+        }
     }
 
     init(fileURL: URL, settings: SettingsRepository, now: @escaping @Sendable () -> Date,
-         writeInterval: TimeInterval, readFile: @escaping @Sendable (URL) throws -> Data?) {
+         writeInterval: TimeInterval, streamingWriteInterval: TimeInterval = 2.5,
+         readFile: @escaping @Sendable (URL) throws -> Data? = ThreadRepositoryImpl.readFromDisk) {
         self.fileURL = fileURL
         self.settings = settings
         self.now = now
         self.writeInterval = UInt64(writeInterval * 1_000_000_000)
+        self.streamingWriteInterval = UInt64(streamingWriteInterval * 1_000_000_000)
         self.readFile = readFile
         let changes = settings.settings.values()
         settingsObserver = Task { [weak self] in
@@ -90,13 +101,26 @@ public final class ThreadRepositoryImpl: ThreadRepository, @unchecked Sendable {
             }
             return true
         }
-        if applied { scheduleSave() }
+        let streaming = thread.turns.contains { $0.status == .streaming }
+        if applied { scheduleSave(immediate: !streaming) }
     }
 
     public func delete(_ id: String) async {
         locked {
             deleted.insert(id)
             threads.update { $0.removeAll { $0.id == id } }
+        }
+        scheduleSave()
+    }
+
+    public func restore(_ thread: SearchThread) async {
+        locked {
+            deleted.remove(thread.id)
+            threads.update { list in
+                list.removeAll { $0.id == thread.id }
+                list.append(thread)
+                list = Self.sorted(list)
+            }
         }
         scheduleSave()
     }
@@ -122,19 +146,27 @@ public final class ThreadRepositoryImpl: ThreadRepository, @unchecked Sendable {
     /// Writes the current snapshot now, bypassing the coalescing delay. Returns whether the file is
     /// in line with memory and the current settings.
     @discardableResult
-    func flush() async -> Bool {
+    public func flush() async -> Bool {
         await fileGate.run { save() }
     }
 
     // MARK: Writer
 
-    private func scheduleSave() {
-        let start: Bool = locked {
+    /// `immediate` changes (anything but a streaming chunk) cut short a streaming-cadence wait and the
+    /// wait after a failed save; all changes still coalesce over `writeInterval` between saves.
+    private func scheduleSave(immediate: Bool = true) {
+        let (start, wake): (Bool, CheckedContinuation<Void, Never>?) = locked {
             dirty = true
-            if writerRunning { return false }
+            if immediate { immediateDirty = true }
+            if writerRunning {
+                guard immediate, waitingLong, let waiter = writerWaiter else { return (false, nil) }
+                writerWaiter = nil
+                return (false, waiter)
+            }
             writerRunning = true
-            return true
+            return (true, nil)
         }
+        wake?.resume()
         guard start else { return }
         Task.detached { [weak self] in await self?.writerLoop() }
     }
@@ -143,21 +175,63 @@ public final class ThreadRepositoryImpl: ThreadRepository, @unchecked Sendable {
         var failures = 0
         while takeDirty() {
             let saved = await fileGate.run { save() }
+            let delay: UInt64
+            let long: Bool
             if saved {
                 failures = 0
+                long = hasStreamingTurns()
+                delay = long ? streamingWriteInterval : writeInterval
             } else {
                 // Retried without waiting for another change, with a delay that doubles up to 30 s.
                 failures += 1
                 locked { dirty = true }
+                long = true
+                delay = min(writeInterval << UInt64(min(failures, 6)), 30_000_000_000)
             }
-            let delay = failures == 0 ? writeInterval : min(writeInterval << UInt64(min(failures, 6)), 30_000_000_000)
-            try? await Task.sleep(nanoseconds: max(delay, 1_000_000))
+            await waitBeforeNextWrite(max(delay, 1_000_000), long: long)
         }
     }
 
-    /// Clears the dirty flag and returns true when a save is due; otherwise ends the writer.
+    /// Sleeps until the delay passes or, in a long wait, a change that must not wait arrives.
+    private func waitBeforeNextWrite(_ nanoseconds: UInt64, long: Bool) async {
+        let number: Int = locked {
+            waitNumber += 1
+            waitOver = false
+            waitingLong = long
+            return waitNumber
+        }
+        let timer = Task.detached { [weak self] in
+            do { try await Task.sleep(nanoseconds: nanoseconds) } catch { return }
+            self?.endWait(number)
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resumeNow: Bool = locked {
+                if waitOver || (long && immediateDirty) { return true }
+                writerWaiter = continuation
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+        timer.cancel()
+    }
+
+    /// The time of wait `number` is over, perhaps before the writer began to wait.
+    private func endWait(_ number: Int) {
+        let waiter: CheckedContinuation<Void, Never>? = locked {
+            guard number == waitNumber else { return nil }
+            waitOver = true
+            let waiter = writerWaiter
+            writerWaiter = nil
+            return waiter
+        }
+        waiter?.resume()
+    }
+
+    /// Clears the dirty flags and returns true when a save is due; otherwise ends the writer.
     private func takeDirty() -> Bool {
         locked {
+            immediateDirty = false
+            waitingLong = false
             if dirty {
                 dirty = false
                 return true
@@ -165,6 +239,10 @@ public final class ThreadRepositoryImpl: ThreadRepository, @unchecked Sendable {
             writerRunning = false
             return false
         }
+    }
+
+    private func hasStreamingTurns() -> Bool {
+        threads.value.contains { thread in thread.turns.contains { $0.status == .streaming } }
     }
 
     /// Brings the file in line with memory under the settings now. Called inside `fileGate`.

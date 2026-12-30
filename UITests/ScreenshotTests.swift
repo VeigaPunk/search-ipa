@@ -223,7 +223,7 @@ final class ScreenshotTests: FixtureUITestCase {
             waitFor("home-view")
             app.tabBars.buttons["Library"].tap()
             waitFor("library-view")
-            let row = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'grid-scale'")).firstMatch
+            let row = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] 'grid-scale'")).firstMatch
             if row.waitForExistence(timeout: 5) {
                 row.tap()
                 waitFor("thread-view", timeout: 20)
@@ -262,7 +262,7 @@ final class ScreenshotTests: FixtureUITestCase {
         waitFor("home-view", timeout: 30)
         app.tabBars.buttons["Library"].tap()
         waitFor("library-view")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'heat pump'")).firstMatch.waitForExistence(timeout: 10),
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS[c] 'heat pump'")).firstMatch.waitForExistence(timeout: 10),
                       "the kept thread should be listed after a relaunch")
         snap("33-library-after-relaunch")
     }

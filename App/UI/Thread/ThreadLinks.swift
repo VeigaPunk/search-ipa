@@ -114,7 +114,7 @@ struct ThreadToastView: View {
                     Text(label)
                         .font(.label)
                         .foregroundStyle(Palette.accentSoft)
-                        .frame(minHeight: 36)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

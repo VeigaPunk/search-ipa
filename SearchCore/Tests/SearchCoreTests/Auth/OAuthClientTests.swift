@@ -302,6 +302,23 @@ final class OAuthClientTests: XCTestCase {
         XCTAssertEqual(error, SearchError(.server, "Parallel's sign-in service sent an unexpected response. Try again."))
     }
 
+    func testDeviceAuthorizationCapsAbsurdExpiryAndInterval() async throws {
+        let endpoint = "https://platform.parallel.ai/getKeys/device/code"
+        providers.transport.setHandler { _ in
+            authJSON(200, #"{"device_code":"d","user_code":"U","verification_uri":"https://x.example/device","expires_in":100000,"interval":86400}"#)
+        }
+        let capped = try await client.requestDeviceCode(parallel, endpoint: endpoint, clientId: "c")
+        XCTAssertEqual(capped.expiresIn, 900)
+        XCTAssertEqual(capped.interval, 60)
+
+        providers.transport.setHandler { _ in
+            authJSON(200, #"{"device_code":"d","user_code":"U","verification_uri":"https://x.example/device","expires_in":30,"interval":-4}"#)
+        }
+        let short = try await client.requestDeviceCode(parallel, endpoint: endpoint, clientId: "c")
+        XCTAssertEqual(short.expiresIn, 30)
+        XCTAssertEqual(short.interval, 5)
+    }
+
     func testAVerificationPageThatIsNotHttpsIsRefusedOrDropped() async throws {
         func answer(_ uri: String, _ complete: String) {
             providers.transport.setHandler { _ in

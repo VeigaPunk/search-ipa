@@ -40,6 +40,7 @@ struct AskBar: View {
     private let shared: Binding<String?>
 
     @State private var text = ""
+    @State private var lastText = ""
     @State private var mode: SearchMode
     @State private var focus: Focus
     @FocusState private var fieldFocused: Bool
@@ -76,10 +77,14 @@ struct AskBar: View {
                 .padding(.trailing, 8)
                 .accessibilityIdentifier("ask-field")
                 .onChange(of: text) { newValue in
-                    // A vertical field takes Return as a newline: treat it as Send, as on Android.
-                    guard newValue.hasSuffix("\n") else { return }
-                    text = String(newValue.dropLast())
-                    submit()
+                    // A vertical field takes Return as a newline: treat it as Send, as on Android,
+                    // but leave pasted text that ends with a new line in the field.
+                    if Self.isReturn(newValue, after: lastText) {
+                        text = String(newValue.dropLast())
+                        submit()
+                    } else {
+                        lastText = newValue
+                    }
                 }
 
             HStack(spacing: 6) {
@@ -115,10 +120,22 @@ struct AskBar: View {
         shared.wrappedValue = nil
     }
 
+    /// Return adds one new line at the end, sometimes together with the correction of the word before it.
+    static func isReturn(_ new: String, after old: String) -> Bool {
+        guard new.hasSuffix("\n") else { return false }
+        let body = new.dropLast()
+        if body == old { return true }
+        guard let last = old.last, !last.isWhitespace else { return false }
+        let word = old.lastIndex(where: \.isWhitespace).map(old.index(after:)) ?? old.startIndex
+        let kept = old[..<word]
+        return body.hasPrefix(kept) && body.count <= old.count + 12 && !body.dropFirst(kept.count).contains("\n")
+    }
+
     private func submit() {
         guard canSubmit else { return }
         let question = trimmed
         text = ""
+        lastText = ""
         fieldFocused = false
         onSubmit(question, mode, focus)
     }

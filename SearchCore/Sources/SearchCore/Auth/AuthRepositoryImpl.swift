@@ -16,6 +16,8 @@ public final class AuthRepositoryImpl: AuthRepository, @unchecked Sendable {
     static let pendingTTLMs: Int64 = 15 * 60_000
     /// RFC 8628 §3.5: every `slow_down` lengthens the polling interval by five seconds.
     static let slowDownMs: Int64 = 5_000
+    /// Consecutive network failures while polling before giving up with a connectivity error.
+    static let maxNetworkPollFailures = 5
     static let sessionEndingErrors: Set<String> = ["invalid_grant", "invalid_client", "unauthorized_client", "invalid_scope"]
 
     private let store: SecretStore
@@ -266,6 +268,7 @@ public final class AuthRepositoryImpl: AuthRepository, @unchecked Sendable {
     /// Polls at the server's interval until it answers with tokens or an answer that ends the sign-in.
     private func awaitApproval(_ config: OAuthConfig, pending: PendingDeviceAuthorization) async throws -> OAuthTokenResponse {
         var interval = pending.intervalMs
+        var networkFailures = 0
         while true {
             let left = pending.expiresAt - nowMillis()
             if left <= 0 { throw Self.tookTooLong(pending.provider) }
@@ -273,8 +276,16 @@ public final class AuthRepositoryImpl: AuthRepository, @unchecked Sendable {
             try Task.checkCancellation()
             switch try await pollDevice(config, pending: pending) {
             case let .approved(tokens): return tokens
-            case .slowDown: interval = Self.saturatingAdd(interval, Self.slowDownMs)
-            case .pending: break
+            case .slowDown:
+                networkFailures = 0
+                interval = Self.saturatingAdd(interval, Self.slowDownMs)
+            case .pending:
+                networkFailures = 0
+            case .network:
+                networkFailures += 1
+                if networkFailures >= Self.maxNetworkPollFailures {
+                    throw SearchError(.network, "Couldn't reach \(config.provider.label). Check your connection and try again.")
+                }
             }
         }
     }
@@ -283,6 +294,7 @@ public final class AuthRepositoryImpl: AuthRepository, @unchecked Sendable {
         case approved(OAuthTokenResponse)
         case pending
         case slowDown
+        case network
     }
 
     /// One token request for `pending`. Throws `SearchError` for an answer that ends the sign-in.
@@ -303,8 +315,13 @@ public final class AuthRepositoryImpl: AuthRepository, @unchecked Sendable {
                 throw Self.couldNotFinish(provider, error)
             }
         } catch let error as SearchError {
-            // No connection, a struggling server or too many requests: the code is still good.
-            return error.kind == .rateLimited ? .slowDown : .pending
+            // A struggling server or too many requests: the code is still good. No connection is
+            // returned distinctly so the caller can give up after several in a row.
+            switch error.kind {
+            case .network: return .network
+            case .rateLimited: return .slowDown
+            default: return .pending
+            }
         }
     }
 
